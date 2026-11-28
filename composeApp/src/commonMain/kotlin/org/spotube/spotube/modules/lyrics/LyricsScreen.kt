@@ -190,6 +190,7 @@ private fun ColumnScope.LyricsBody(uiState: LyricsUiState, viewModel: LyricsView
         uiState.mode == LyricType.SYNCED -> SyncedLyricsContent(
             syncedLyrics = uiState.syncedLyrics ?: emptyList(),
             currentIndex = uiState.currentIndex,
+            currentWordIndex = uiState.currentWordIndex,
             onLineClick = viewModel::seekToLine
         )
 
@@ -295,6 +296,7 @@ private fun ColumnScope.CenteredMessage(content: @Composable () -> Unit) {
 private fun ColumnScope.SyncedLyricsContent(
     syncedLyrics: List<LyricsLine>,
     currentIndex: Int,
+    currentWordIndex: Int,
     onLineClick: (LyricsLine) -> Unit) {
     if (syncedLyrics.isEmpty()) {
         CenteredMessage {
@@ -311,6 +313,7 @@ private fun ColumnScope.SyncedLyricsContent(
     SyncedLyricsList(
         lines = syncedLyrics,
         currentIndex = currentIndex,
+        currentWordIndex = currentWordIndex,
         onLineClick = onLineClick,
         modifier = Modifier.weight(1f).fillMaxWidth()
     )

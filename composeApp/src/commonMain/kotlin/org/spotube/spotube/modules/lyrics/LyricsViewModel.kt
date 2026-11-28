@@ -25,12 +25,11 @@ import org.spotube.spotube.core.audioplayer.AudioPlayerQueue
 import org.spotube.spotube.core.audioplayer.QueueEntry
 import org.spotube.spotube.modules.plugin.PluginManager
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -49,6 +48,8 @@ data class LyricsUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val currentIndex: Int = -1,
+    /** Index inside [LyricsLine.words] of the current line; -1 when no word timing is available. */
+    val currentWordIndex: Int = -1,
     val trackTitle: String = "",
     val trackArtists: String = "",
     val coverUrl: String = "")
@@ -59,17 +60,7 @@ class LyricsViewModel(
     private val audioPlayerQueue: AudioPlayerQueue) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LyricsUiState())
-
-    // Only re-emits when the active line changes, not on every position tick.
-    private val currentIndexFlow = combine(
-        _uiState.map { it.syncedLyrics }.distinctUntilChanged(),
-        audioPlayer.positionFlow
-    ) { lyrics, position -> activeLineIndex(lyrics, position.inWholeMilliseconds) }
-        .distinctUntilChanged()
-
-    val uiState: StateFlow<LyricsUiState> = combine(_uiState, currentIndexFlow) { state, index ->
-        state.copy(currentIndex = index)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LyricsUiState())
+    val uiState: StateFlow<LyricsUiState> = _uiState.asStateFlow()
 
     private var currentTrackId: String? = null
 
@@ -113,6 +104,27 @@ class LyricsViewModel(
     }
 
     init {
+        // Only emit on line/word boundaries instead of every VLC position tick. This keeps the
+        // karaoke highlight smooth without recomposing the whole screen several times a second.
+        viewModelScope.launch {
+            combine(
+                _uiState.map { it.syncedLyrics }.distinctUntilChanged(),
+                audioPlayer.positionFlow
+            ) { lyrics, position -> activeLineIndex(lyrics, position.inWholeMilliseconds) }
+                .distinctUntilChanged()
+                .collect { index -> _uiState.update { it.copy(currentIndex = index) } }
+        }
+        viewModelScope.launch {
+            combine(
+                _uiState.map { Pair(it.syncedLyrics, it.currentIndex) }.distinctUntilChanged(),
+                audioPlayer.positionFlow
+            ) { pair, position ->
+                activeWordIndex(pair.first, pair.second, position.inWholeMilliseconds)
+            }
+                .distinctUntilChanged()
+                .collect { index -> _uiState.update { it.copy(currentWordIndex = index) } }
+        }
+
         // Widget lyrics are published app-wide by WidgetLyricsService, which outlives this screen.
         viewModelScope.launch {
             audioPlayerQueue.currentQueueEntryFlow.collect { entry ->
@@ -148,5 +160,15 @@ class LyricsViewModel(
         if (lyrics.isNullOrEmpty()) return -1
         val index = lyrics.indexOfLast { it.time <= positionMillis }
         return index.coerceAtLeast(0)
+    }
+
+    private fun activeWordIndex(
+        lyrics: List<LyricsLine>?,
+        lineIndex: Int,
+        positionMillis: Long
+    ): Int {
+        val words = lyrics?.getOrNull(lineIndex)?.words ?: return -1
+        if (words.isEmpty()) return -1
+        return words.indexOfLast { it.time <= positionMillis }
     }
 }

@@ -53,6 +53,9 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -74,11 +77,13 @@ fun SyncedLyricsList(
     lines: List<LyricsLine>,
     currentIndex: Int,
     modifier: Modifier = Modifier,
+    currentWordIndex: Int = -1,
     onLineClick: ((LyricsLine) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     val lineSlot = AppComponents.slot(ScreensSlots.LyricsLine)
     val immersiveSlot = AppComponents.slot(ScreensSlots.LyricsImmersiveLine)
+    val accent = MillenniumTheme.colors.accent
 
     BoxWithConstraints(modifier = modifier) {
         // Half-viewport padding lets the first/last lines reach the center too.
@@ -114,12 +119,26 @@ fun SyncedLyricsList(
                     }
                 ]
                 val color by animateColorAsState(lineProps.textStyle.color)
+                val karaoke = if (isCurrent && line.words.isNotEmpty()) {
+                    karaokeText(line, currentWordIndex, color, accent)
+                } else null
                 if (onLineClick != null) {
                     ImmersiveLyricLine(
                         text = text,
+                        annotatedText = karaoke,
                         distance = kotlin.math.abs(index - currentIndex),
                         isCurrent = isCurrent,
                         onClick = { onLineClick(line) }
+                    )
+                } else if (karaoke != null) {
+                    Text(
+                        text = karaoke,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(lineProps.padding),
+                        style = lineProps.textStyle.copy(color = color),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                 } else {
                     Text(
@@ -140,6 +159,7 @@ fun SyncedLyricsList(
 @Composable
 private fun ImmersiveLyricLine(
     text: String,
+    annotatedText: AnnotatedString?,
     distance: Int,
     isCurrent: Boolean,
     onClick: () -> Unit
@@ -161,24 +181,58 @@ private fun ImmersiveLyricLine(
         if (hovered && !isCurrent) colors.accent.copy(alpha = 0.10f) else Color.Transparent
     )
 
-    Text(
-        text = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = if (hovered) maxOf(alpha, 0.85f) else alpha
-            }
-            .clip(line.shape)
-            .background(hoverBackground)
-            .hoverable(interaction)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(line.padding),
-        style = line.textStyle.copy(color = color),
-        textAlign = TextAlign.Center
-    )
+    val lineModifier = Modifier
+        .fillMaxWidth()
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            this.alpha = if (hovered) maxOf(alpha, 0.85f) else alpha
+        }
+        .clip(line.shape)
+        .background(hoverBackground)
+        .hoverable(interaction)
+        .pointerHoverIcon(PointerIcon.Hand)
+        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+        .padding(line.padding)
+    if (annotatedText != null) {
+        Text(
+            text = annotatedText,
+            modifier = lineModifier,
+            style = line.textStyle.copy(color = color),
+            textAlign = TextAlign.Center
+        )
+    } else {
+        Text(
+            text = text,
+            modifier = lineModifier,
+            style = line.textStyle.copy(color = color),
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+/** Sung words use the accent colour, the current word stays bright, upcoming words are dimmed. */
+private fun karaokeText(
+    line: LyricsLine,
+    activeWord: Int,
+    baseColor: Color,
+    accentColor: Color
+): AnnotatedString = buildAnnotatedString {
+    line.words.forEachIndexed { index, word ->
+        val color = when {
+            index < activeWord -> accentColor
+            index == activeWord -> baseColor
+            else -> baseColor.copy(alpha = baseColor.alpha * 0.5f)
+        }
+        withStyle(
+            SpanStyle(
+                color = color,
+                fontWeight = if (index == activeWord) FontWeight.Bold else FontWeight.Normal)
+        ) {
+            append(word.text)
+        }
+        if (index != line.words.lastIndex) append(" ")
+    }
 }
 
 /** Fades the top and bottom [fade] of the content to transparent. */

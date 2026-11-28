@@ -34,9 +34,9 @@ private final class SharedAudioSession {
             try session.setCategory(.playback, mode: .default, options: [])
             ready = true
         }
-        // iOS deactivates the session on interruptions (calls, Siri, route changes). Always
-        // re-activate on play, otherwise audio stays silent until the app is killed and relaunched.
-        try session.setActive(true)
+        // iOS deactivates the session on interruptions (calls, Siri, route changes). Re-activate
+        // only when needed: a redundant setActive during a crossfade can itself cause a dip.
+        if !session.isActive { try session.setActive(true) }
     }
 }
 
@@ -198,7 +198,7 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
         }
     }
 
-    /// Reads the first ~45 seconds off the main thread and estimates a beat tempo. This is used only
+    /// Reads the first ~30 seconds off the main thread and estimates a beat tempo. This is used only
     /// for DJ-style beat matching during a crossfade; a failure simply means no tempo adjustment.
     func estimateBpm(url: String, folderBookmark: String?, relativePath: String?) {
         onMain {
@@ -215,7 +215,8 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
                 self.listener?.onBpm(url: url, bpm: nil)
                 return
             }
-            DispatchQueue.global(qos: .userInitiated).async {
+            // Utility priority keeps BPM scanning from stealing CPU from the decoder during a fade.
+            DispatchQueue.global(qos: .utility).async {
                 let bpm = self.bpmFromAsset(resolved.url)
                 scope?.stopAccessingSecurityScopedResource()
                 DispatchQueue.main.async {
@@ -288,8 +289,9 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
                 }
             case .error:
                 self.releaseFolderAccess()
+                // Kotlin owns recovery (skip to the next track). Reporting IDLE here briefly
+                // strands the UI in a stopped state and was the "song died by itself" symptom.
                 self.listener?.onError(message: "VLC could not play this media")
-                self.report(.idle)
             default:
                 break
             }
@@ -337,8 +339,9 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
             options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = asset.tracks(withMediaType: .audio).first,
               let reader = try? AVAssetReader(asset: asset) else { return nil }
-        let seconds = min(max(asset.duration.seconds, 0), 60)
-        guard seconds > 8 else { return nil }
+        // 30 s is plenty for onset detection and halves the decoder work during a crossfade.
+        let seconds = min(max(asset.duration.seconds, 0), 30)
+        guard seconds > 6 else { return nil }
         reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: seconds, preferredTimescale: 600))
 
         let settings: [String: Any] = [

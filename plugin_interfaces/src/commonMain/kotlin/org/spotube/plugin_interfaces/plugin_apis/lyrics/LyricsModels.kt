@@ -19,10 +19,20 @@ package org.spotube.plugin_interfaces.plugin_apis.lyrics
 
 import kotlinx.serialization.Serializable
 
+/** One word (or syllable) of an enhanced-LRC line. Times are absolute, in milliseconds. */
+@Serializable
+data class LyricsWord(
+    val time: Long,
+    val text: String,
+    val duration: Long = 0L
+)
+
 @Serializable
 data class LyricsLine(
     val time: Long, // Time in milliseconds
-    val text: String
+    val text: String,
+    /** Empty for plain LRC; populated from enhanced-LRC `<mm:ss.xx>` tags when available. */
+    val words: List<LyricsWord> = emptyList()
 )
 
 @Serializable

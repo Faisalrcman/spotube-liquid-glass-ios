@@ -144,7 +144,7 @@ internal fun LazyListScope.playbackSection(
                     val seconds = value.toIntOrNull()
                     when {
                         seconds == null -> errorWholeNumber
-                        seconds !in 0..15 -> errorRange
+                        seconds !in 0..30 -> errorRange
                         else -> null
                     }
                 },

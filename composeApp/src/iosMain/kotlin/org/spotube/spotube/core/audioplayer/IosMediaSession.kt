@@ -81,6 +81,8 @@ internal class IosMediaSession : KoinComponent {
     private var lastPositionSeconds = 0.0
     private var lastDurationSeconds = 0.0
     private var lastIsPlaying = false
+    /** Lock-screen info only needs whole-second accuracy; publishing every VLC tick costs frames. */
+    private var lastPublishedPositionSecond = -1L
     private val artworkCache = mutableMapOf<String, MPMediaItemArtwork>()
     private val loadingArtworkKeys = mutableSetOf<String>()
 
@@ -138,11 +140,17 @@ internal class IosMediaSession : KoinComponent {
     ) {
         if (item == null) {
             lastItem = null
+            lastPublishedPositionSecond = -1L
             nowPlayingInfoCenter.nowPlayingInfo = null
             WidgetNowPlayingRepository.clear()
             return
         }
 
+        val itemChanged = item != lastItem
+        val playChanged = isPlaying != lastIsPlaying
+        val durationChanged = kotlin.math.abs(durationSeconds - lastDurationSeconds) > 0.25
+        val positionSecond = positionSeconds.toLong()
+        val positionChanged = positionSecond != lastPublishedPositionSecond
         lastItem = item
         lastPositionSeconds = positionSeconds
         lastDurationSeconds = durationSeconds
@@ -157,7 +165,10 @@ internal class IosMediaSession : KoinComponent {
             positionMs = (positionSeconds * 1_000).toLong().coerceAtLeast(0L),
             durationMs = (durationSeconds * 1_000).toLong().coerceAtLeast(0L))
 
-        publishNowPlaying()
+        if (itemChanged || playChanged || durationChanged || positionChanged) {
+            lastPublishedPositionSecond = positionSecond
+            publishNowPlaying()
+        }
         ensureArtwork(item)
     }
 

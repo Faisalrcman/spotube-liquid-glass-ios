@@ -70,6 +70,8 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
     private var nextBpm: Float? = null
     /** Repeating onTime callbacks must not restart a cancelled/failed fade for the same track. */
     private var crossfadeStartedForIndex = -1
+    /** VLC can emit several error notifications for one bad stream; recover from it only once. */
+    private var recoveredErrorUrl: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
     private val mediaSession = IosMediaSession()
@@ -154,8 +156,11 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         override fun onTime(positionMs: Long) {
             if (disposed || positionMs < 0) return
             val durationMs = _duration.value.inWholeMilliseconds
-            // Check the setting before spawning a coroutine on every position tick.
-            if (settings.userSettings.value.crossfadeDurationMs > 0 &&
+            val fadeMs = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 30_000)
+            // Only spin up a coroutine in the final few seconds. Doing it on every VLC position
+            // tick needlessly contends on `lock` and adds micro-stutter throughout the song.
+            if (fadeMs >= 1_000 && durationMs > 0 && positionMs > 0 &&
+                durationMs - positionMs <= fadeMs + 200L &&
                 _playerState.value == PlayerState.PLAYING &&
                 crossfadeJob?.isActive != true
             ) {
@@ -178,8 +183,21 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
 
         override fun onError(message: String) {
             if (disposed) return
-            _playerState.tryEmit(PlayerState.IDLE)
+            val failedUrl = _currentMediaItem.value?.url
+            if (failedUrl != null && failedUrl == recoveredErrorUrl) return
+            recoveredErrorUrl = failedUrl
             _error.tryEmit(IllegalStateException("VLC playback error: $message"))
+            // A bad/stalled track must not strand the queue: VLC reports an error and goes IDLE,
+            // which previously left the app silent until it was killed and reopened.
+            scope.launch {
+                delay(500)
+                lock.withLock {
+                    if (disposed || crossfadeJob?.isActive == true) return@withLock
+                    val next = nextIndexLocked()
+                    if (next != null) playIndexLocked(next)
+                    else _playerState.tryEmit(PlayerState.IDLE)
+                }
+            }
         }
 
         override fun onBpm(url: String, bpm: Float?) {
@@ -244,6 +262,7 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         val startMs = pendingStartMs
         pendingStartMs = 0L
         engineHasMedia = true
+        recoveredErrorUrl = null
         _position.tryEmit(startMs.milliseconds)
         _bufferingPosition.tryEmit(Duration.ZERO)
         _duration.tryEmit(item.duration)
@@ -360,7 +379,7 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
      * track into a second engine at volume 0 and ramp both engines. Caller holds [lock].
      */
     private fun startCrossfadeIfNeededLocked(positionMs: Long, durationMs: Long) {
-        val fadeMs = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 15_000).toLong()
+        val fadeMs = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 30_000).toLong()
         if (disposed || fadeMs < 1_000 || crossfadeJob?.isActive == true || nextEngine != null) return
         if (crossfadeStartedForIndex == currentIndex) return
 
@@ -368,6 +387,9 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         // Start a little early so a gap between VLC position ticks (or a slightly under-reported
         // duration) cannot end the fade in a jump when the outgoing track fires ENDED.
         if (durationMs <= 0 || remaining <= 0 || remaining > fadeMs + 200L) return
+        // A track shorter than the configured window must still finish on the new song's full
+        // volume instead of jumping there when VLC reports ENDED mid-ramp.
+        val fadeWindowMs = minOf(fadeMs, remaining)
 
         val targetIndex = nextIndexLocked()
         if (targetIndex == null) {
@@ -404,10 +426,10 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
             // chain, which is what makes the handoff stutter.
             val tickMs = 20L
             var elapsed = 0L
-            while (isActive && elapsed < fadeMs) {
+            while (isActive && elapsed < fadeWindowMs) {
                 delay(tickMs)
                 elapsed += tickMs
-                val progress = (elapsed.toFloat() / fadeMs).coerceIn(0f, 1f)
+                val progress = (elapsed.toFloat() / fadeWindowMs).coerceIn(0f, 1f)
                 lock.withLock {
                     if (token == crossfadeToken && !disposed) {
                         crossfadeProgress = progress

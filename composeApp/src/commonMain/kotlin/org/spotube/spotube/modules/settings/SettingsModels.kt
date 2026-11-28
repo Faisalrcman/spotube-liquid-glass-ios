@@ -66,7 +66,7 @@ data class UserSettings(
     val cacheSizeLimitMB: Long = 1024L,
     val enableEndlessPlayback: Boolean = true,
     /**
-     * iOS crossfade in milliseconds, 0..15_000 in 1-second steps. Defaults to 5 seconds; the iOS
+     * iOS crossfade in milliseconds, 0..30_000 in 1-second steps. Defaults to 5 seconds; the iOS
      * player starts the next track this long before the current one ends and ramps both volumes.
      * Other platforms ignore it.
      */

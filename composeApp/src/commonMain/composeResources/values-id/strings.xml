@@ -592,10 +592,10 @@
     <string name="settings_audio_format_flac">FLAC (Lossless)</string>
     <string name="settings_crossfade_title">Durasi crossfade (iOS)</string>
     <string name="settings_crossfade_subtitle_current">Gabung ke lagu berikutnya sebelum lagu ini selesai. Saat ini: %1$s</string>
-    <string name="settings_crossfade_description">Detik 0 sampai 15, naik per 1 detik. 0 mematikan crossfade.</string>
+    <string name="settings_crossfade_description">Detik 0 sampai 30, naik per 1 detik. 0 mematikan crossfade.</string>
     <string name="settings_crossfade_off">Matikan</string>
     <string name="settings_crossfade_seconds">%1$d dtk</string>
-    <string name="settings_error_crossfade_range">Gunakan nilai 0 sampai 15 detik.</string>
+    <string name="settings_error_crossfade_range">Gunakan nilai 0 sampai 30 detik.</string>
     <string name="settings_crossfade_bpm_sync_title">DJ beat sync</string>
     <string name="settings_crossfade_bpm_sync_subtitle">Perkirakan BPM tiap lagu dan samakan tempo lagu yang keluar dengan lagu berikutnya saat transisi.</string>
     <string name="settings_audio_quality_lossy">%1$d kbps</string>
