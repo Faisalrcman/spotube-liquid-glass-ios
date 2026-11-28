@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import platform.CoreGraphics.CGSizeMake
 import platform.AVFAudio.AVAudioSession
@@ -82,6 +83,19 @@ internal class IosMediaSession : KoinComponent {
     private var lastIsPlaying = false
     private val artworkCache = mutableMapOf<String, MPMediaItemArtwork>()
     private val loadingArtworkKeys = mutableSetOf<String>()
+
+    init {
+        artworkScope.launch {
+            var lastKey = ""
+            WidgetNowPlayingRepository.snapshot.collect { snapshot ->
+                val key = "${snapshot.title}|${snapshot.isPlaying}|${snapshot.currentLyricIndex}"
+                if (key != lastKey) {
+                    lastKey = key
+                    WidgetReloadRegistry.requestReload()
+                }
+            }
+        }
+    }
 
     fun configure(
         onPlay: () -> Unit,

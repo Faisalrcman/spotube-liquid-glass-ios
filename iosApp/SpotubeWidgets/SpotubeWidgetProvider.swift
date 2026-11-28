@@ -26,7 +26,9 @@ struct SpotubeWidgetProvider: TimelineProvider {
         Task {
             let snapshot = await SpotubeWidgetClient.load()
             let entry = SpotubeEntry(date: Date(), snapshot: snapshot)
-            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(15))))
+            // The app explicitly reloads on track/play/lyric changes; a slower fallback avoids
+            // burning WidgetKit's daily reload budget.
+            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(60))))
         }
     }
 

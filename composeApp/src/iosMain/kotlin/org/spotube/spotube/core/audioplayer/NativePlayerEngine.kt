@@ -92,3 +92,20 @@ interface NativePlayerEngineFactory {
 object NativePlayerRegistry {
     var factory: NativePlayerEngineFactory? = null
 }
+
+/**
+ * WidgetKit runs in a separate process and budgets periodic timeline reloads, so the widget can
+ * stay stuck on an old (or empty) snapshot. Swift implements this listener and asks WidgetKit to
+ * reload whenever the published playback snapshot meaningfully changes.
+ */
+interface WidgetReloadListener {
+    fun onReload()
+}
+
+object WidgetReloadRegistry {
+    var listener: WidgetReloadListener? = null
+
+    fun requestReload() {
+        listener?.onReload()
+    }
+}

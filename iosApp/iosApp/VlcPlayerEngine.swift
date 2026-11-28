@@ -18,11 +18,22 @@ import ComposeApp
 import CoreMedia
 import Foundation
 import MobileVLCKit
+import WidgetKit
+
+/// Asks WidgetKit to re-fetch the snapshot when the app publishes a new track, play state or
+/// lyric line. Without this the home-screen widget can stay stuck on its placeholder because
+/// WidgetKit budgets periodic timeline reloads.
+private final class WidgetReloader: WidgetReloadListener {
+    func onReload() {
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}
 
 /// Registers the MobileVLCKit engine with the shared Kotlin `AudioPlayer`. Call before the first
 /// `ComposeView` is created.
 func registerNativePlayerEngine() {
     NativePlayerRegistry.shared.factory = VlcPlayerEngineFactory()
+    WidgetReloadRegistry.shared.listener = WidgetReloader()
 }
 
 final class VlcPlayerEngineFactory: NSObject, NativePlayerEngineFactory {
