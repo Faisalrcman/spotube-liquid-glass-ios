@@ -15,9 +15,12 @@ private struct CoverArt: View {
                 AsyncImage(url: link) { phase in
                     switch phase {
                     case .success(let image):
-                        image.resizable().scaledToFill()
+                        image.resizable()
+                            .widgetAccentedRenderingMode(.fullColor)
+                            .scaledToFill()
                     default:
                         Image(systemName: "music.note")
+                            .widgetAccentedRenderingMode(.fullColor)
                             .font(.system(size: side * 0.36, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.9))
                     }
@@ -25,12 +28,12 @@ private struct CoverArt: View {
                 .clipShape(RoundedRectangle(cornerRadius: side * 0.22, style: .continuous))
             } else {
                 Image(systemName: "music.note")
+                    .widgetAccentedRenderingMode(.fullColor)
                     .font(.system(size: side * 0.36, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
             }
         }
         .frame(width: side, height: side)
-        .widgetAccentedRenderingMode(.fullColor)
     }
 }
 
@@ -60,23 +63,19 @@ private struct PlayPauseButton: View {
 }
 
 struct SpotubeLockScreenView: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.widgetFamily) private var family
     let entry: SpotubeEntry
 
     var body: some View {
         Group {
-            if #available(iOS 18.0, *) {
-                switch renderingMode {
-                case .accessoryInline:
-                    HStack(spacing: 6) {
-                        Image(systemName: entry.snapshot.isPlaying ? "waveform" : "music.note")
-                        Text(entry.snapshot.hasTrack ? entry.snapshot.title : "Spotube")
-                            .lineLimit(1)
-                    }
-                default:
-                    accessoryRectangular
+            switch family {
+            case .accessoryInline:
+                HStack(spacing: 6) {
+                    Image(systemName: entry.snapshot.isPlaying ? "waveform" : "music.note")
+                    Text(entry.snapshot.hasTrack ? entry.snapshot.title : "Spotube")
+                        .lineLimit(1)
                 }
-            } else {
+            default:
                 accessoryRectangular
             }
         }
