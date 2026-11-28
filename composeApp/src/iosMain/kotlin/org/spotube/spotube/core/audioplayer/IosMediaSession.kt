@@ -175,15 +175,19 @@ internal class IosMediaSession {
 
         val url = NSURL(string = item.coverURL) ?: return
         loadingArtworkKeys += key
-        NSURLSession.sharedSession.dataTaskWithURL(url) { data, _, _ ->
-            if (data == null) {
-                loadingArtworkKeys -= key
-                return@dataTaskWithURL
-            }
-            UIImage(data = data)?.let { image ->
-                NSOperationQueue.mainQueue().addOperationWithBlock { cacheArtwork(key, image) }
-            } ?: run { loadingArtworkKeys -= key }
-        }.resume()
+        NSURLSession.sharedSession.dataTaskWithURL(
+            url = url,
+            completionHandler = { data, _, _ ->
+                // Touch Kotlin state and UIKit only on the main thread.
+                NSOperationQueue.mainQueue().addOperationWithBlock {
+                    if (data == null) {
+                        loadingArtworkKeys -= key
+                        return@addOperationWithBlock
+                    }
+                    UIImage(data = data)?.let { cacheArtwork(key, it) }
+                        ?: run { loadingArtworkKeys -= key }
+                }
+            }).resume()
     }
 
     private fun cacheArtwork(key: String, image: UIImage) {
