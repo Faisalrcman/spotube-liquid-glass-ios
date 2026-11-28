@@ -34,10 +34,14 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 data class WidgetNowPlayingSnapshot(
+    /** Bumped when the widget field set changes; older app processes must be ignored. */
+    val schema: Int = 2,
     val title: String = "",
     val artist: String = "",
     val album: String = "",
     val coverUrl: String = "",
+    /** Small downscaled JPEG (base64) so WidgetKit can render the cover without a second network fetch. */
+    val coverData: String = "",
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -65,6 +69,8 @@ object WidgetNowPlayingRepository {
                 artist = artist,
                 album = album,
                 coverUrl = coverUrl,
+                // A new track must never show the previous track's cover while its art loads.
+                coverData = if (previous.coverUrl == coverUrl) previous.coverData else "",
                 isPlaying = isPlaying,
                 positionMs = positionMs.coerceAtLeast(0L),
                 durationMs = durationMs.coerceAtLeast(0L),
@@ -77,6 +83,15 @@ object WidgetNowPlayingRepository {
             previous.copy(
                 lyrics = lines,
                 currentLyricIndex = if (lines.isEmpty()) -1 else currentIndex.coerceIn(0, lines.lastIndex))
+        }
+    }
+
+    /** Called once the artwork bytes are ready; ignored if the queue already moved on. */
+    fun updateCover(coverKey: String, base64Jpeg: String) {
+        if (base64Jpeg.isBlank()) return
+        _snapshot.update { previous ->
+            if (previous.coverUrl != coverKey) previous
+            else previous.copy(coverData = base64Jpeg)
         }
     }
 

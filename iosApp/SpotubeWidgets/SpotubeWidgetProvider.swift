@@ -34,6 +34,7 @@ struct SpotubeWidgetProvider: TimelineProvider {
 
     private var previewSnapshot: NowPlayingSnapshot {
         var snapshot = NowPlayingSnapshot.empty
+        snapshot.schema = 2
         snapshot.title = "Midnight City"
         snapshot.artist = "M83"
         snapshot.album = "Hurry Up, We're Dreaming"

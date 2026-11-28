@@ -1,9 +1,17 @@
 import SwiftUI
+import UIKit
 import WidgetKit
 
 private struct CoverArt: View {
     let url: String
+    let data: String
     let side: CGFloat
+
+    private var decodedImage: UIImage? {
+        guard !data.isEmpty,
+              let bytes = Data(base64Encoded: data) else { return nil }
+        return UIImage(data: bytes)
+    }
 
     var body: some View {
         ZStack {
@@ -11,7 +19,16 @@ private struct CoverArt: View {
                 .fill(LinearGradient(colors: [.pink.opacity(0.55), .purple.opacity(0.35)],
                                      startPoint: .topLeading,
                                      endPoint: .bottomTrailing))
-            if let link = URL(string: url), !url.isEmpty {
+            if let image = decodedImage {
+                // The app publishes a small JPEG in the snapshot. Rendering it synchronously is
+                // reliable in WidgetKit; AsyncImage often never finishes before the snapshot is
+                // rasterized, which is why the cover used to be blank.
+                Image(uiImage: image)
+                    .resizable()
+                    .widgetAccentedRenderingMode(.fullColor)
+                    .scaledToFill()
+                    .clipShape(RoundedRectangle(cornerRadius: side * 0.22, style: .continuous))
+            } else if let link = URL(string: url), !url.isEmpty {
                 AsyncImage(url: link) { phase in
                     switch phase {
                     case .success(let image):
@@ -87,7 +104,7 @@ struct SpotubeLockScreenView: View {
     private var accessoryRectangular: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                CoverArt(url: entry.snapshot.coverUrl, side: 38)
+                CoverArt(url: entry.snapshot.coverUrl, data: entry.snapshot.coverData, side: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.snapshot.hasTrack ? entry.snapshot.title : "Spotube")
                         .font(.headline)
@@ -129,7 +146,7 @@ struct SpotubeHomeView: View {
     private var mediumContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                CoverArt(url: entry.snapshot.coverUrl, side: 66)
+                CoverArt(url: entry.snapshot.coverUrl, data: entry.snapshot.coverData, side: 66)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.snapshot.hasTrack ? entry.snapshot.title : "Spotube")
                         .font(.headline)
@@ -163,7 +180,7 @@ struct SpotubeHomeView: View {
     private var largeContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                CoverArt(url: entry.snapshot.coverUrl, side: 74)
+                CoverArt(url: entry.snapshot.coverUrl, data: entry.snapshot.coverData, side: 74)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.snapshot.hasTrack ? entry.snapshot.title : "Spotube")
                         .font(.title3.weight(.semibold))

@@ -30,6 +30,8 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import okio.ByteString.Companion.toByteString
+import org.spotube.spotube.modules.library.local.encodeLocalCoverThumbnail
 import platform.CoreGraphics.CGSizeMake
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
@@ -90,7 +92,8 @@ internal class IosMediaSession : KoinComponent {
         artworkScope.launch {
             var lastKey = ""
             WidgetNowPlayingRepository.snapshot.collect { snapshot ->
-                val key = "${snapshot.title}|${snapshot.isPlaying}|${snapshot.currentLyricIndex}"
+                val key = "${snapshot.title}|${snapshot.isPlaying}|" +
+                    "${snapshot.currentLyricIndex}|${snapshot.lyrics.size}|${snapshot.coverData.isEmpty}"
                 if (key != lastKey) {
                     lastKey = key
                     WidgetReloadRegistry.requestReload()
@@ -205,6 +208,7 @@ internal class IosMediaSession : KoinComponent {
                 val data = NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
                 UIImage(data = data)?.let { image -> cacheArtwork(key, image) }
             }
+            publishWidgetCover(key, bytes)
             return
         }
 
@@ -227,6 +231,7 @@ internal class IosMediaSession : KoinComponent {
                     UIImage(data = data)?.let { cacheArtwork(key, it) }
                         ?: run { loadingArtworkKeys -= key }
                 }
+                publishWidgetCover(key, bytes)
             }
         }
     }
@@ -235,6 +240,18 @@ internal class IosMediaSession : KoinComponent {
         loadingArtworkKeys -= key
         artworkCache[key] = MPMediaItemArtwork(boundsSize = CGSizeMake(320.0, 320.0)) { _ -> image }
         if (lastItem?.let(::artworkKey) == key) publishNowPlaying()
+    }
+
+    /**
+     * WidgetKit cannot reliably finish an AsyncImage fetch inside a static snapshot, and there is
+     * no App Group for a shared image file on a free Apple ID. Publish a small JPEG in the JSON
+     * snapshot instead so the widget renders the cover immediately.
+     */
+    private fun publishWidgetCover(key: String, bytes: ByteArray) {
+        runCatching {
+            val thumbnail = encodeLocalCoverThumbnail(bytes) ?: return
+            WidgetNowPlayingRepository.updateCover(key, thumbnail.toByteString().base64())
+        }
     }
 
     fun clear() {
