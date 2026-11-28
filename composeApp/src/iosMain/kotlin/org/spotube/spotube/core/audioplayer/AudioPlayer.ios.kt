@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import okio.Path.Companion.toPath
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -362,7 +365,9 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         if (crossfadeStartedForIndex == currentIndex) return
 
         val remaining = durationMs - positionMs
-        if (durationMs <= 0 || remaining <= 0 || remaining > fadeMs) return
+        // Start a little early so a gap between VLC position ticks (or a slightly under-reported
+        // duration) cannot end the fade in a jump when the outgoing track fires ENDED.
+        if (durationMs <= 0 || remaining <= 0 || remaining > fadeMs + 200L) return
 
         val targetIndex = nextIndexLocked()
         if (targetIndex == null) {
@@ -393,7 +398,11 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         applyBpmSyncLocked()
 
         crossfadeJob = scope.launch {
-            val tickMs = 50L
+            // Finer ticks keep VLC's integer volume steps small enough to sound continuous.
+            // The beat-sync rate is applied once when the fade starts (and once if BPM analysis
+            // finishes mid-fade): reassigning VLC's rate on every tick resets its audio filter
+            // chain, which is what makes the handoff stutter.
+            val tickMs = 20L
             var elapsed = 0L
             while (isActive && elapsed < fadeMs) {
                 delay(tickMs)
@@ -403,7 +412,6 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
                     if (token == crossfadeToken && !disposed) {
                         crossfadeProgress = progress
                         applyCrossfadeVolumesLocked()
-                        applyBpmSyncLocked()
                     }
                 }
             }
@@ -413,12 +421,16 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         }
     }
 
-    /** Applies the current master volume to both engines according to the fade progress. Caller holds [lock]. */
+    /**
+     * Equal-power (sin/cos) handoff: perceived loudness stays roughly constant instead of dipping
+     * in the middle like a linear ramp. Caller holds [lock].
+     */
     private fun applyCrossfadeVolumesLocked() {
         val incoming = nextEngine ?: return
         val master = _volume.value
-        engine.setVolume(master * (1f - crossfadeProgress))
-        incoming.setVolume(master * crossfadeProgress)
+        val angle = (crossfadeProgress.coerceIn(0f, 1f) * (PI / 2.0).toFloat())
+        engine.setVolume(master * cos(angle))
+        incoming.setVolume(master * sin(angle))
     }
 
     /** Cancels an in-flight fade and restores the current engine's volume. Caller holds [lock]. */
@@ -470,6 +482,9 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
 
         recordShuffleAdvanceLocked(targetIndex)
         currentIndex = targetIndex
+        // This marker belongs to the finished track; the promoted one must be eligible for its
+        // own crossfade (otherwise looping back to the old index silently skips it).
+        crossfadeStartedForIndex = -1
         val item = currentPlaylist[targetIndex]
         currentBpm = bpmCache[item.url]
         _currentMediaItem.tryEmit(item)

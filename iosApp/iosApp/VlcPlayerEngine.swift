@@ -20,6 +20,22 @@ import Foundation
 import MobileVLCKit
 import WidgetKit
 
+/// The audio session is process-wide. Reconfiguring it from the second engine while the first is
+/// still playing briefly tears down the audio hardware and is heard as a dropout during crossfade.
+/// Set it up exactly once, on the first play.
+private final class SharedAudioSession {
+    static let shared = SharedAudioSession()
+    private var ready = false
+
+    func activate() throws {
+        guard !ready else { return }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .default, options: [])
+        try session.setActive(true)
+        ready = true
+    }
+}
+
 /// Asks WidgetKit to re-fetch the snapshot when the app publishes a new track, play state or
 /// lyric line. Without this the home-screen widget can stay stuck on its placeholder because
 /// WidgetKit budgets periodic timeline reloads.
@@ -48,12 +64,14 @@ final class VlcPlayerEngineFactory: NSObject, NativePlayerEngineFactory {
 /// Every VLC call is made on the main queue, in the order the Kotlin side issued it.
 final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegate {
     private let player = VLCMediaPlayer()
-    private let audioSession = AVAudioSession.sharedInstance()
     private var listener: NativePlayerListener?
     private var released = false
 
     private var rate: Float = 1
     private var volumePercent: Int32 = 100
+    /// Set while we ourselves stop/swap media, so the resulting `.stopped` is not mistaken for a
+    /// natural end of the track. Cleared right before the next `player.play()`.
+    private var stopInitiated = false
     private var lastReportedDurationMs: Int64 = 0
     private var lastReportedState: NativePlayerState?
     private var scopedFolder: URL?
@@ -72,6 +90,8 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
     func load(url: String, autoPlay: Bool, startPositionMs: Int64, folderBookmark: String?, relativePath: String?) {
         onMain {
             guard !self.released else { return }
+            // Swapping media makes VLC emit `.stopped` for the old item; that is not a track end.
+            self.stopInitiated = true
             let mediaUrl: URL
             var nextScope: URL?
             if let folderBookmark, let relativePath {
@@ -142,6 +162,7 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
     func stop() {
         onMain {
             guard !self.released else { return }
+            self.stopInitiated = true
             self.player.stop()
             self.player.media = nil
             self.releaseFolderAccess()
@@ -157,13 +178,17 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
 
     func setVolume(volume: Float) {
         onMain {
-            self.volumePercent = Int32((min(max(volume, 0), 1) * 100).rounded())
-            self.player.audio?.volume = self.volumePercent
+            guard !self.released else { return }
+            let next = Int32((min(max(volume, 0), 1) * 100).rounded())
+            guard next != self.volumePercent else { return }
+            self.volumePercent = next
+            self.player.audio?.volume = next
         }
     }
 
     func setRate(rate: Float) {
         onMain {
+            guard !self.released, self.rate != rate else { return }
             self.rate = rate
             self.player.rate = rate
         }
@@ -247,7 +272,16 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
                 self.releaseFolderAccess()
                 self.report(.ended)
             case .stopped:
-                self.report(.idle)
+                // VLCKit sometimes jumps straight from .playing to .stopped at the end of a
+                // stream without ever emitting .ended. Treat that as a natural end so the
+                // playlist still advances. Stops we initiated ourselves are excluded.
+                if self.lastReportedState == .ended { break }
+                if !self.stopInitiated && self.lastReportedState == .playing {
+                    self.releaseFolderAccess()
+                    self.report(.ended)
+                } else {
+                    self.report(.idle)
+                }
             case .error:
                 self.releaseFolderAccess()
                 self.listener?.onError(message: "VLC could not play this media")
@@ -393,17 +427,12 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
 
     private func startPlayback() {
         do {
-            try audioSession.setCategory(.playback, mode: .default, options: [])
+            try SharedAudioSession.shared.activate()
         } catch {
             listener?.onError(message: "Could not configure audio session: \(error.localizedDescription)")
             return
         }
-        do {
-            try audioSession.setActive(true)
-        } catch {
-            listener?.onError(message: "Could not activate audio session: \(error.localizedDescription)")
-            return
-        }
+        stopInitiated = false
         applyPlaybackSettings()
         player.play()
     }
