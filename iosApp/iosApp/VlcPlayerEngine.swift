@@ -179,7 +179,7 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
                 let bpm = self.bpmFromAsset(resolved.url)
                 scope?.stopAccessingSecurityScopedResource()
                 DispatchQueue.main.async {
-                    let boxed = bpm.map { NSNumber(value: $0) }
+                    let boxed = bpm.map { KotlinFloat(value: $0) }
                     self.listener?.onBpm(url: url, bpm: boxed)
                 }
             }
