@@ -34,9 +34,9 @@ private final class SharedAudioSession {
             try session.setCategory(.playback, mode: .default, options: [])
             ready = true
         }
-        // iOS deactivates the session on interruptions (calls, Siri, route changes). Re-activate
-        // only when needed: a redundant setActive during a crossfade can itself cause a dip.
-        if !session.isActive { try session.setActive(true) }
+        // iOS deactivates the session on interruptions (calls, Siri, route changes). Always
+        // re-activate on play, otherwise audio stays silent until the app is killed and relaunched.
+        try session.setActive(true)
     }
 }
 
@@ -250,7 +250,9 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
             self.player.media = nil
             self.releaseFolderAccess()
             do {
-                try self.audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+                try AVAudioSession.sharedInstance().setActive(
+                    false,
+                    options: .notifyOthersOnDeactivation)
             } catch {
                 self.listener?.onError(message: "Could not deactivate audio session: \(error.localizedDescription)")
             }
