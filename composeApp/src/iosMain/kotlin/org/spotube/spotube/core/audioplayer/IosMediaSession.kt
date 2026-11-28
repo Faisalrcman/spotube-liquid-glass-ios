@@ -27,11 +27,13 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.setActive
+import platform.Foundation.NSError
 import platform.Foundation.NSData
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
+import platform.Foundation.NSURLResponse
 import platform.Foundation.NSURLSession
 import platform.Foundation.create
 import platform.MediaPlayer.MPChangePlaybackPositionCommandEvent
@@ -175,19 +177,18 @@ internal class IosMediaSession {
 
         val url = NSURL(string = item.coverURL) ?: return
         loadingArtworkKeys += key
-        NSURLSession.sharedSession.dataTaskWithURL(
-            url = url,
-            completionHandler = { data, _, _ ->
-                // Touch Kotlin state and UIKit only on the main thread.
-                NSOperationQueue.mainQueue().addOperationWithBlock {
-                    if (data == null) {
-                        loadingArtworkKeys -= key
-                        return@addOperationWithBlock
-                    }
-                    UIImage(data = data)?.let { cacheArtwork(key, it) }
-                        ?: run { loadingArtworkKeys -= key }
+        NSURLSession.sharedSession.dataTaskWithURL(url) {
+            data: NSData?, _: NSURLResponse?, _: NSError? ->
+            // Touch Kotlin state and UIKit only on the main thread.
+            NSOperationQueue.mainQueue().addOperationWithBlock {
+                if (data == null) {
+                    loadingArtworkKeys -= key
+                    return@addOperationWithBlock
                 }
-            }).resume()
+                UIImage(data = data)?.let { cacheArtwork(key, it) }
+                    ?: run { loadingArtworkKeys -= key }
+            }
+        }.resume()
     }
 
     private fun cacheArtwork(key: String, image: UIImage) {
