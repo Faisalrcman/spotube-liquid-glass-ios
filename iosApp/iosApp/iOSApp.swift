@@ -18,6 +18,8 @@ import ComposeApp
 
 @main
 struct iOSApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
     init() {
         registerNativePlayerEngine()
     }
@@ -27,6 +29,14 @@ struct iOSApp: App {
             ContentView()
                 .onOpenURL { url in
                     ExternalUriHandler.shared.onNewUri(uri: url.absoluteString)
+                }
+                // Returning from background can leave the audio session deactivated while VLC
+                // still reports "playing" (silent, and the play button appears stuck). Re-activate
+                // it here, and resume anything an interruption paused without a resume callback.
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        AppLifecycleRegistry.shared.notifyAppActive()
+                    }
                 }
         }
     }

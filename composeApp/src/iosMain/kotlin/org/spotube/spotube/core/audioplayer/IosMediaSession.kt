@@ -83,6 +83,8 @@ internal class IosMediaSession : KoinComponent {
     private var lastPositionSeconds = 0.0
     private var lastDurationSeconds = 0.0
     private var lastIsPlaying = false
+    /** Set when iOS interrupts playback, so returning to the app can resume even without a callback. */
+    private var resumeAfterInterruption = false
     /** Lock-screen info only needs whole-second accuracy; publishing every VLC tick costs frames. */
     private var lastPublishedPositionSecond = -1L
     private val artworkCache = mutableMapOf<String, MPMediaItemArtwork>()
@@ -133,6 +135,16 @@ internal class IosMediaSession : KoinComponent {
 
     fun deactivate() {
         audioSession.setActive(false, error = null)
+        resumeAfterInterruption = false
+    }
+
+    /** Called when the app returns to the foreground; re-activate the session and resume if needed. */
+    fun onAppActive() {
+        activate()
+        if (resumeAfterInterruption) {
+            resumeAfterInterruption = false
+            onPlay?.invoke()
+        }
     }
 
     fun update(
@@ -256,6 +268,7 @@ internal class IosMediaSession : KoinComponent {
 
     fun clear() {
         lastItem = null
+        resumeAfterInterruption = false
         artworkCache.clear()
         loadingArtworkKeys.clear()
         nowPlayingInfoCenter.nowPlayingInfo = null
@@ -280,6 +293,8 @@ internal class IosMediaSession : KoinComponent {
             val type = notification?.userInfo?.get(
                 platform.AVFAudio.AVAudioSessionInterruptionTypeKey) as? NSNumber
             if (type?.unsignedLongValue == platform.AVFAudio.AVAudioSessionInterruptionTypeBegan) {
+                // Remember whether this was an automatic interruption, not a user pause.
+                resumeAfterInterruption = lastIsPlaying
                 onPause?.invoke()
             } else if (type?.unsignedLongValue == platform.AVFAudio.AVAudioSessionInterruptionTypeEnded) {
                 activate()
@@ -288,7 +303,12 @@ internal class IosMediaSession : KoinComponent {
                 val shouldResume = options?.unsignedLongValue
                     ?.and(platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume)
                     ?.let { it != 0UL } == true
-                if (shouldResume) onPlay?.invoke()
+                // iOS often clears ShouldResume (e.g. after a phone call). The user still expects
+                // music to continue when they come back, so honour our own flag as well.
+                if (resumeAfterInterruption || shouldResume) {
+                    resumeAfterInterruption = false
+                    onPlay?.invoke()
+                }
             }
         }?.let { notificationTokens += it }
     }

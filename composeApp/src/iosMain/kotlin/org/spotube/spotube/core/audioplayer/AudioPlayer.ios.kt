@@ -258,6 +258,9 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
             onSeek = { seconds -> scope.launch { seekTo(seconds.milliseconds) } },
             onNext = { scope.launch { skipToNext() } },
             onPrevious = { scope.launch { skipToPrevious() } })
+        AppLifecycleRegistry.listener = AppActiveListener {
+            scope.launch { mediaSession.onAppActive() }
+        }
     }
 
     /** Loads [currentPlaylist] at [currentIndex] into the engine. Caller holds [lock]. */
@@ -843,6 +846,7 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         engine.destroy()
         mediaSession.deactivate()
         mediaSession.clear()
+        AppLifecycleRegistry.listener = null
         scope.cancel()
 
         originalPlaylist.clear()

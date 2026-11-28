@@ -109,3 +109,20 @@ object WidgetReloadRegistry {
         listener?.onReload()
     }
 }
+
+/**
+ * Swift reports life-cycle returns to the foreground here. iOS can deactivate the audio session
+ * while the app is in the background without sending a usable interruption-end callback, which
+ * leaves VLC "playing" but silent until the user kills and relaunches the app.
+ */
+interface AppActiveListener {
+    fun onAppActive()
+}
+
+object AppLifecycleRegistry {
+    var listener: AppActiveListener? = null
+
+    fun notifyAppActive() {
+        listener?.onAppActive()
+    }
+}
