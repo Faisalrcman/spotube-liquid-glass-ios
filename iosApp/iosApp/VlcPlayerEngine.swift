@@ -28,11 +28,15 @@ private final class SharedAudioSession {
     private var ready = false
 
     func activate() throws {
-        guard !ready else { return }
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default, options: [])
+        if !ready {
+            // Reconfiguring the category while another engine is playing causes an audible dropout.
+            try session.setCategory(.playback, mode: .default, options: [])
+            ready = true
+        }
+        // iOS deactivates the session on interruptions (calls, Siri, route changes). Always
+        // re-activate on play, otherwise audio stays silent until the app is killed and relaunched.
         try session.setActive(true)
-        ready = true
     }
 }
 
