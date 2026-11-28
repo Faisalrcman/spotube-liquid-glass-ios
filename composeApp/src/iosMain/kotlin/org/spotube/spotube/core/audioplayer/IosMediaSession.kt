@@ -93,7 +93,7 @@ internal class IosMediaSession : KoinComponent {
             var lastKey = ""
             WidgetNowPlayingRepository.snapshot.collect { snapshot ->
                 val key = "${snapshot.title}|${snapshot.isPlaying}|" +
-                    "${snapshot.currentLyricIndex}|${snapshot.lyrics.size}|${snapshot.coverData.isEmpty}"
+                    "${snapshot.currentLyricIndex}|${snapshot.lyrics.size}|${snapshot.coverData.isEmpty()}"
                 if (key != lastKey) {
                     lastKey = key
                     WidgetReloadRegistry.requestReload()
