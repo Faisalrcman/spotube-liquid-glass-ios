@@ -71,6 +71,8 @@ data class UserSettings(
      * Other platforms ignore it.
      */
     val crossfadeDurationMs: Int = 5_000,
+    /** Pick the blend window from BPM (in beats) instead of the fixed duration above. */
+    val crossfadeAdaptive: Boolean = true,
     /** Approximate beat/BPM matching during a crossfade, by pitch-bending the outgoing track. */
     val crossfadeBpmSync: Boolean = true,
     val playbackProxyServerPort: Int = 14769,

@@ -421,6 +421,8 @@
     <string name="settings_crossfade_description">Seconds from 0 to 30, in 1-second steps. 0 turns crossfade off.</string>
     <string name="settings_crossfade_off">Off</string>
     <string name="settings_crossfade_seconds">%1$d s</string>
+    <string name="settings_crossfade_adaptive_title">Adaptive DJ timing</string>
+    <string name="settings_crossfade_adaptive_subtitle">Picks the blend length from both songs' BPM (in beats), so slow and fast tracks get a natural transition. Falls back to the duration above when BPM is unavailable.</string>
     <string name="settings_error_crossfade_range">Use a value from 0 to 30 seconds.</string>
     <string name="settings_crossfade_bpm_sync_title">DJ beat sync</string>
     <string name="settings_crossfade_bpm_sync_subtitle">Estimate each song's BPM and gently match the outgoing track's tempo to the next one during the blend.</string>

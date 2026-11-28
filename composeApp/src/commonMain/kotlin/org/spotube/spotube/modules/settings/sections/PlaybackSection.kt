@@ -157,6 +157,24 @@ internal fun LazyListScope.playbackSection(
         }
         add {
             SwitchSettingCard(
+                title = stringResource(Res.string.settings_crossfade_adaptive_title),
+                subtitle = stringResource(Res.string.settings_crossfade_adaptive_subtitle),
+                icon = {
+                    SettingsItemIcon(
+                        Iconsax.IconsaxRepeatArrow,
+                        stringResource(Res.string.settings_crossfade_adaptive_title)
+                    )
+                },
+                checked = settings.crossfadeAdaptive,
+                onCheckedChange = { enabled ->
+                    settingsViewModel.updateSettings {
+                        copy(crossfadeAdaptive = enabled)
+                    }
+                }
+            )
+        }
+        add {
+            SwitchSettingCard(
                 title = stringResource(Res.string.settings_crossfade_bpm_sync_title),
                 subtitle = stringResource(Res.string.settings_crossfade_bpm_sync_subtitle),
                 icon = {

@@ -156,11 +156,15 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         override fun onTime(positionMs: Long) {
             if (disposed || positionMs < 0) return
             val durationMs = _duration.value.inWholeMilliseconds
-            val fadeMs = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 30_000)
-            // Only spin up a coroutine in the final few seconds. Doing it on every VLC position
-            // tick needlessly contends on `lock` and adds micro-stutter throughout the song.
-            if (fadeMs >= 1_000 && durationMs > 0 && positionMs > 0 &&
-                durationMs - positionMs <= fadeMs + 200L &&
+            val configured = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 30_000)
+            val adaptive = settings.userSettings.value.crossfadeAdaptive &&
+                settings.userSettings.value.crossfadeBpmSync
+            // Probe with the widest possible adaptive window here; the locked start routine
+            // computes the exact beat-based window. This keeps the coroutine spawn inside the
+            // final part of the song without reading BPM state outside `lock`.
+            val probeMs = if (adaptive && configured > 0) 30_000L else configured.toLong()
+            if (probeMs >= 1_000L && durationMs > 0 && positionMs > 0 &&
+                durationMs - positionMs <= probeMs + 200L &&
                 _playerState.value == PlayerState.PLAYING &&
                 crossfadeJob?.isActive != true
             ) {
@@ -294,6 +298,26 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
     }
 
     /**
+     * Chooses the overlap window. Adaptive mode treats the fixed setting as a fallback and uses
+     * 16 beats of the average tempo instead, so slow and fast songs both get a musical handoff.
+     * Caller holds [lock].
+     */
+    private fun crossfadeWindowMsLocked(): Long {
+        val configured = settings.userSettings.value.crossfadeDurationMs
+            .coerceIn(0, 30_000).toLong()
+        if (configured <= 0L) return 0L
+        if (!settings.userSettings.value.crossfadeAdaptive ||
+            !settings.userSettings.value.crossfadeBpmSync
+        ) return configured
+        val nextUrl = nextIndexLocked()?.let { currentPlaylist.getOrNull(it)?.url }
+        val tempos = listOfNotNull(currentBpm, nextUrl?.let { bpmCache[it] })
+        if (tempos.isEmpty()) return configured
+        val bpm = tempos.average().toFloat()
+        if (bpm <= 0f || bpm > 400f) return configured
+        return ((60_000f / bpm) * 16f).toLong().coerceIn(4_000L, 30_000L)
+    }
+
+    /**
      * DJ beat sync: pitch-bend the *outgoing* engine so its estimated tempo matches the incoming
      * track while they overlap. The incoming track keeps the user's playback speed, so the song
      * the listener stays on is never pitch-shifted. Caller holds [lock].
@@ -379,8 +403,8 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
      * track into a second engine at volume 0 and ramp both engines. Caller holds [lock].
      */
     private fun startCrossfadeIfNeededLocked(positionMs: Long, durationMs: Long) {
-        val fadeMs = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 30_000).toLong()
-        if (disposed || fadeMs < 1_000 || crossfadeJob?.isActive == true || nextEngine != null) return
+        val fadeMs = crossfadeWindowMsLocked()
+        if (disposed || fadeMs < 1_000L || crossfadeJob?.isActive == true || nextEngine != null) return
         if (crossfadeStartedForIndex == currentIndex) return
 
         val remaining = durationMs - positionMs

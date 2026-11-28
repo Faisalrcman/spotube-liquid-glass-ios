@@ -595,6 +595,8 @@
     <string name="settings_crossfade_description">Detik 0 sampai 30, naik per 1 detik. 0 mematikan crossfade.</string>
     <string name="settings_crossfade_off">Matikan</string>
     <string name="settings_crossfade_seconds">%1$d dtk</string>
+    <string name="settings_crossfade_adaptive_title">Waktu DJ adaptif</string>
+    <string name="settings_crossfade_adaptive_subtitle">Menentukan panjang transisi dari BPM kedua lagu (dalam ketukan), supaya lagu lambat dan cepat terasa alami. Memakai durasi di atas kalau BPM belum tersedia.</string>
     <string name="settings_error_crossfade_range">Gunakan nilai 0 sampai 30 detik.</string>
     <string name="settings_crossfade_bpm_sync_title">DJ beat sync</string>
     <string name="settings_crossfade_bpm_sync_subtitle">Perkirakan BPM tiap lagu dan samakan tempo lagu yang keluar dengan lagu berikutnya saat transisi.</string>
