@@ -107,6 +107,13 @@ class DeviceAudioPlayerQueue(
         }
 
         scope.launch {
+            audioPlayer.playerStateFlow.collect { state ->
+                logger.d { "Player state changed to $state, persisting queue state" }
+                persistQueueStateIfReady()
+            }
+        }
+
+        scope.launch {
             combine(
                 audioPlayer.currentMediaItemFlow,
                 audioPlayer.playlistFlow,
@@ -414,7 +421,7 @@ class DeviceAudioPlayerQueue(
         entryByMediaUrl.value = entriesByUrl(restored)
         val normalizedStartPosition = state.currentIndex.coerceIn(0, mediaItems.lastIndex)
         logger.d { "Loading restored playlist with normalized start position: ${state.currentIndex} -> $normalizedStartPosition" }
-        audioPlayer.load(mediaItems, autoPlay = false, startPosition = normalizedStartPosition)
+        audioPlayer.load(mediaItems, autoPlay = state.wasPlaying, startPosition = normalizedStartPosition)
         logger.i { "Persisted state restored successfully" }
     }
 
@@ -490,7 +497,10 @@ class DeviceAudioPlayerQueue(
                 entries = queueEntries,
                 currentIndex = normalizedCurrentIndex,
                 currentCollectionEntry = currentCollectionEntryState.value,
-                collectionHistory = collectionHistoryState.value)
+                collectionHistory = collectionHistoryState.value,
+                wasPlaying = audioPlayer.playerStateFlow.value.let { state ->
+                    state == PlayerState.PLAYING || state == PlayerState.BUFFERING
+                })
         )
     }
 

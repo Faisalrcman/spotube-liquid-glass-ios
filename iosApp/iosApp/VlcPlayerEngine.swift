@@ -144,7 +144,9 @@ final class VlcPlayerEngine: NSObject, NativePlayerEngine, VLCMediaPlayerDelegat
             self.lastReportedDurationMs = 0
             self.player.media = media
             self.applyPlaybackSettings()
-            self.report(.opening)
+            // With autoPlay=false (e.g. restoring a paused queue) VLC never reaches .playing.
+            // Reporting OPENING would strand the UI in BUFFERING with no usable play button.
+            self.report(autoPlay ? .opening : .paused)
             if autoPlay { self.startPlayback() }
         }
     }

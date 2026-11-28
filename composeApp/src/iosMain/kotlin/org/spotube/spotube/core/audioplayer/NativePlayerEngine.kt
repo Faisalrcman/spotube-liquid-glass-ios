@@ -115,7 +115,7 @@ object WidgetReloadRegistry {
  * while the app is in the background without sending a usable interruption-end callback, which
  * leaves VLC "playing" but silent until the user kills and relaunches the app.
  */
-interface AppActiveListener {
+fun interface AppActiveListener {
     fun onAppActive()
 }
 
