@@ -19,22 +19,25 @@
 
 package org.spotube.spotube.core.audioplayer
 
+import io.ktor.client.request.get
+import io.ktor.client.statement.readBytes
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import platform.CoreGraphics.CGSizeMake
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.setActive
-import platform.Foundation.NSError
 import platform.Foundation.NSData
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
-import platform.Foundation.NSURL
-import platform.Foundation.NSURLResponse
-import platform.Foundation.NSURLSession
 import platform.Foundation.create
 import platform.MediaPlayer.MPChangePlaybackPositionCommandEvent
 import platform.MediaPlayer.MPMediaItemArtwork
@@ -51,9 +54,14 @@ import platform.MediaPlayer.MPRemoteCommandCenter
 import platform.MediaPlayer.MPRemoteCommandHandlerStatusCommandFailed
 import platform.MediaPlayer.MPRemoteCommandHandlerStatusSuccess
 import platform.UIKit.UIImage
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
+import org.spotube.spotube.core.network.HttpClientFactory
 import org.spotube.spotube.core.widgets.WidgetNowPlayingRepository
 
-internal class IosMediaSession {
+internal class IosMediaSession : KoinComponent {
+    private val httpClientFactory: HttpClientFactory by inject()
+    private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val audioSession = AVAudioSession.sharedInstance()
     private val nowPlayingInfoCenter = MPNowPlayingInfoCenter.defaultCenter()
     private val remoteCommandCenter = MPRemoteCommandCenter.sharedCommandCenter()
@@ -175,20 +183,27 @@ internal class IosMediaSession {
             return
         }
 
-        val url = NSURL(string = item.coverURL) ?: return
+        val coverUrl = item.coverURL
         loadingArtworkKeys += key
-        NSURLSession.sharedSession.dataTaskWithURL(url) {
-            data: NSData?, _: NSURLResponse?, _: NSError? ->
+        artworkScope.launch {
+            val bytes = runCatching {
+                httpClientFactory.default.get(coverUrl).readBytes()
+            }.getOrNull()
             // Touch Kotlin state and UIKit only on the main thread.
             NSOperationQueue.mainQueue().addOperationWithBlock {
-                if (data == null) {
+                if (bytes == null) {
                     loadingArtworkKeys -= key
                     return@addOperationWithBlock
                 }
-                UIImage(data = data)?.let { cacheArtwork(key, it) }
-                    ?: run { loadingArtworkKeys -= key }
+                bytes.usePinned { pinned ->
+                    val data = NSData.create(
+                        bytes = pinned.addressOf(0),
+                        length = bytes.size.toULong())
+                    UIImage(data = data)?.let { cacheArtwork(key, it) }
+                        ?: run { loadingArtworkKeys -= key }
+                }
             }
-        }.resume()
+        }
     }
 
     private fun cacheArtwork(key: String, image: UIImage) {
