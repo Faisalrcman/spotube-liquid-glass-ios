@@ -33,6 +33,7 @@ import compose.icons.feathericons.Sliders
 import spotube.composeapp.generated.resources.*
 import org.spotube.spotube.core.navigation.NavigationCommands
 import org.spotube.spotube.core.navigation.Routes
+import org.spotube.spotube.modules.settings.DjCrossfadeMode
 import org.spotube.spotube.modules.settings.SettingsViewModel
 import org.spotube.spotube.modules.settings.UserSettings
 import org.spotube.spotube.modules.settings.components.SelectionSettingCard
@@ -156,37 +157,34 @@ internal fun LazyListScope.playbackSection(
             )
         }
         add {
-            SwitchSettingCard(
-                title = stringResource(Res.string.settings_crossfade_adaptive_title),
-                subtitle = stringResource(Res.string.settings_crossfade_adaptive_subtitle),
-                icon = {
-                    SettingsItemIcon(
-                        Iconsax.IconsaxRepeatArrow,
-                        stringResource(Res.string.settings_crossfade_adaptive_title)
-                    )
-                },
-                checked = settings.crossfadeAdaptive,
-                onCheckedChange = { enabled ->
-                    settingsViewModel.updateSettings {
-                        copy(crossfadeAdaptive = enabled)
-                    }
-                }
+            val selectedMode = DjCrossfadeMode.fromLegacy(
+                settings.crossfadeDurationMs,
+                settings.crossfadeAdaptive,
+                settings.crossfadeBpmSync
             )
-        }
-        add {
-            SwitchSettingCard(
-                title = stringResource(Res.string.settings_crossfade_bpm_sync_title),
-                subtitle = stringResource(Res.string.settings_crossfade_bpm_sync_subtitle),
+            SelectionSettingCard(
+                title = stringResource(Res.string.settings_crossfade_dj_mode_title),
+                subtitle = stringResource(
+                    Res.string.settings_crossfade_dj_mode_subtitle_current,
+                    djModeLabel(selectedMode)
+                ),
                 icon = {
                     SettingsItemIcon(
                         Iconsax.IconsaxRepeatArrow,
-                        stringResource(Res.string.settings_crossfade_bpm_sync_title)
+                        stringResource(Res.string.settings_crossfade_dj_mode_title)
                     )
                 },
-                checked = settings.crossfadeBpmSync,
-                onCheckedChange = { enabled ->
+                selectedOption = selectedMode,
+                options = DjCrossfadeMode.entries,
+                optionLabel = { djModeLabel(it) },
+                onOptionSelected = { mode ->
                     settingsViewModel.updateSettings {
-                        copy(crossfadeBpmSync = enabled)
+                        val (durationMs, adaptive, bpmSync) = mode.toLegacy(crossfadeDurationMs)
+                        copy(
+                            crossfadeDurationMs = durationMs,
+                            crossfadeDjMode = mode,
+                            crossfadeAdaptive = adaptive,
+                            crossfadeBpmSync = bpmSync)
                     }
                 }
             )
@@ -258,4 +256,12 @@ private fun crossfadeLabel(durationMs: Int): String = if (durationMs <= 0) {
     stringResource(Res.string.settings_crossfade_off)
 } else {
     stringResource(Res.string.settings_crossfade_seconds, durationMs / 1000)
+}
+
+@Composable
+private fun djModeLabel(mode: org.spotube.spotube.modules.settings.DjCrossfadeMode): String = when (mode) {
+    org.spotube.spotube.modules.settings.DjCrossfadeMode.OFF -> stringResource(Res.string.settings_crossfade_dj_mode_off)
+    org.spotube.spotube.modules.settings.DjCrossfadeMode.BPM_MATCH -> stringResource(Res.string.settings_crossfade_dj_mode_bpm_match)
+    org.spotube.spotube.modules.settings.DjCrossfadeMode.AGGRESSIVE -> stringResource(Res.string.settings_crossfade_dj_mode_aggressive)
+    org.spotube.spotube.modules.settings.DjCrossfadeMode.BOTH_ON -> stringResource(Res.string.settings_crossfade_dj_mode_both_on)
 }

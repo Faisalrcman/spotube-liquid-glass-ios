@@ -600,6 +600,12 @@
     <string name="settings_error_crossfade_range">Gunakan nilai 0 sampai 30 detik.</string>
     <string name="settings_crossfade_bpm_sync_title">DJ beat sync</string>
     <string name="settings_crossfade_bpm_sync_subtitle">Perkirakan BPM tiap lagu dan samakan tempo lagu yang keluar dengan lagu berikutnya saat transisi.</string>
+    <string name="settings_crossfade_dj_mode_title">Mode transisi DJ (iOS)</string>
+    <string name="settings_crossfade_dj_mode_subtitle_current">Pilih perilaku transisi DJ. Saat ini: %1$s</string>
+    <string name="settings_crossfade_dj_mode_off">Mati</string>
+    <string name="settings_crossfade_dj_mode_bpm_match">BPM Match</string>
+    <string name="settings_crossfade_dj_mode_aggressive">Aggressive</string>
+    <string name="settings_crossfade_dj_mode_both_on">Keduanya on</string>
     <string name="settings_audio_quality_lossy">%1$d kbps</string>
     <string name="settings_audio_quality_lossless">%1$s kHz • %2$d ch</string>
     <string name="search_error_no_metadata_plugin">Belum ada plugin metadata dipilih</string>
@@ -619,6 +625,9 @@
     <!-- Error display -->
     <string name="error_title">Kami Mohon Maaf</string>
     <string name="error_description">Ada yang tidak berfungsi saat ini. Pengalamanmu penting bagi kami, dan kami berusaha sebaik mungkin untuk memperbaikinya. Coba lagi atau periksa detail kesalahan di bawah.</string>
+    <string name="error_offline_title">Tidak ada koneksi internet</string>
+    <string name="error_offline_description">Spotube tidak bisa terhubung ke internet saat ini. Periksa koneksi lalu coba lagi, atau buka musik Offline yang sudah diunduh.</string>
+    <string name="error_offline_open_offline">Buka Offline</string>
     <string name="error_details">Detail Kesalahan</string>
     <string name="error_copy_to_clipboard">Salin ke papan klip</string>
     <string name="error_view_full_log">Lihat log lengkap</string>

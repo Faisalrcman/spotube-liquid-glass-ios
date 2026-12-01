@@ -226,6 +226,7 @@ data class ErrorDisplayProps(
     val logMaxLines: Int,
     val retryHeight: Dp,
     val retryIconSize: Dp,
+    val actionSpacing: Dp = 12.dp,
 )
 
 @Immutable
@@ -581,6 +582,7 @@ object ContentSlots {
                 logStyle = t.bodySmall.copy(fontFamily = FontFamily.Monospace, color = c.muted),
                 logPadding = 12.dp, logMaxLines = 5,
                 retryHeight = 40.dp, retryIconSize = 18.dp,
+                actionSpacing = 12.dp,
             )
         },
         apply = { p, r ->
@@ -600,6 +602,7 @@ object ContentSlots {
                 logMaxLines = r.int("logMaxLines", p.logMaxLines).coerceIn(1, 100),
                 retryHeight = r.dp("retryHeight", p.retryHeight),
                 retryIconSize = r.dp("retryIconSize", p.retryIconSize),
+                actionSpacing = r.dp("actionSpacing", p.actionSpacing),
             )
         },
     )

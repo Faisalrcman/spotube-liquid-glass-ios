@@ -36,8 +36,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.spotube.spotube.core.i18n.getString
+import org.spotube.spotube.core.network.NetworkErrorClassifier
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.common_unknown_error
+import spotube.composeapp.generated.resources.error_offline_description
+import spotube.composeapp.generated.resources.error_offline_title
 
 sealed interface HomeScreenState {
     data object Loading : HomeScreenState
@@ -71,7 +74,10 @@ sealed interface HomeScreenState {
             override val paginationStrategies: Map<String, PaginationStrategy?>) : Data
     }
 
-    data class Error(val message: String) : HomeScreenState
+    data class Error(
+        val message: String,
+        val isOffline: Boolean = false,
+        val isRetrying: Boolean = false) : HomeScreenState
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -94,8 +100,14 @@ class HomeScreenViewModel(
         }
     }
 
-    private suspend fun loadInitialData() = runCatching {
-        state.value = HomeScreenState.Loading
+    private suspend fun loadInitialData(showLoading: Boolean = true) = runCatching {
+        val previous = state.value
+        if (showLoading) {
+            state.value = when (previous) {
+                is HomeScreenState.Error -> previous.copy(isRetrying = true)
+                else -> HomeScreenState.Loading
+            }
+        }
         val featuredItems = repository.featuredItems() ?: emptyList()
         val genres = repository.genres() ?: emptyList()
         val firstGenreId = genres.firstOrNull()?.id
@@ -114,7 +126,11 @@ class HomeScreenViewModel(
             paginationStrategies = paginationStrategies)
     }.onFailure { e ->
         logger.e(e) { "Failed to load home screen data" }
-        state.value = HomeScreenState.Error(e.message ?: getString(Res.string.common_unknown_error))
+        val offline = NetworkErrorClassifier.isOffline(e)
+        state.value = HomeScreenState.Error(
+            message = e.message ?: getString(Res.string.common_unknown_error),
+            isOffline = offline,
+            isRetrying = false)
     }
 
     fun selectGenre(genreId: String) {
@@ -158,13 +174,20 @@ class HomeScreenViewModel(
         }
     }.onFailure { e ->
         logger.e(e) { "Failed to load more home screen data" }
-        state.value = HomeScreenState.Error(e.message ?: getString(Res.string.common_unknown_error))
+        val currentState = state.value
+        if (currentState is HomeScreenState.Data.LoadingMore) {
+            state.value = HomeScreenState.Data.Loaded(
+                featuredItems = currentState.featuredItems,
+                genres = currentState.genres,
+                selectedGenreId = currentState.selectedGenreId,
+                browseSections = currentState.browseSections,
+                paginationStrategies = currentState.paginationStrategies)
+        }
     }
 
     fun refresh() {
         viewModelScope.launch {
-            repository.invalidateCaches()
-            loadInitialData()
+            loadInitialData(showLoading = true)
         }
     }
 }

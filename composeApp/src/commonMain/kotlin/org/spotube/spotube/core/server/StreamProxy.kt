@@ -114,6 +114,12 @@ internal class StreamProxy(
                 return
             }
 
+            // HEAD should not claim the cache-writing slot: it produces no body and would block GET caching.
+            if (requestMethod == HttpMethod.Head) {
+                doStreamFromUpstream(call, trackId, requestMethod, allowCacheWrite = false)
+                return
+            }
+
             val isFirstRequest = streamingMutex.withLock {
                 if (trackId in streamingInProgress) {
                     false
@@ -124,28 +130,11 @@ internal class StreamProxy(
             }
 
             if (!isFirstRequest) {
-                logger.d { "Track $trackId is being cached, waiting for cache" }
-                var waited = 0
-                while (waited < 30) {
-                    delay(200.milliseconds)
-                    waited++
-                    val entry = cacheManager.findCachedEntry(trackId)
-                    if (entry != null) {
-                        val (filePath, e) = entry
-                        logger.d { "Track $trackId became available from cache" }
-                        scope.launch { runCatching { cacheManager.touchCachedEntry(trackId) } }
-                        when (requestMethod) {
-                            HttpMethod.Head -> cacheManager.serveCacheHead(call, e)
-                            HttpMethod.Get -> cacheManager.serveCacheGet(call, filePath, e)
-                            else -> call.respond(HttpStatusCode.MethodNotAllowed)
-                        }
-                        return
-                    }
-                    // The caching request ended without committing (player disconnected or the
-                    // source was switched); nothing left to wait for.
-                    if (streamingMutex.withLock { trackId !in streamingInProgress }) break
-                }
-                logger.d { "No cache for track $trackId after waiting, falling through to upstream" }
+                // A second concurrent consumer (e.g. BPM analyzer/probe) must not block playback startup.
+                // Fall through to upstream without cache-write ownership.
+                logger.d { "Track $trackId already streaming; proxying concurrent request directly upstream" }
+                doStreamFromUpstream(call, trackId, requestMethod, allowCacheWrite = false)
+                return
             }
 
             try {
@@ -161,7 +150,12 @@ internal class StreamProxy(
         doStreamFromUpstream(call, trackId, requestMethod)
     }
 
-    private suspend fun doStreamFromUpstream(call: ApplicationCall, trackId: String, requestMethod: HttpMethod) {
+    private suspend fun doStreamFromUpstream(
+        call: ApplicationCall,
+        trackId: String,
+        requestMethod: HttpMethod,
+        allowCacheWrite: Boolean = true
+    ) {
         val resolveStart = TimeSource.Monotonic.markNow()
         val streamInfo = streamingUrlRepository.resolveStreamInfo(trackId)
         logger.i {
@@ -184,7 +178,7 @@ internal class StreamProxy(
             return
         }
 
-        proxyStream(call, streamInfo.url, trackId, requestMethod)
+        proxyStream(call, streamInfo.url, trackId, requestMethod, allowCacheWrite)
     }
 
     suspend fun handleManifestRequest(call: ApplicationCall) {
@@ -329,7 +323,8 @@ internal class StreamProxy(
         call: ApplicationCall,
         streamUrl: String,
         trackId: String,
-        requestMethod: HttpMethod
+        requestMethod: HttpMethod,
+        allowCacheWrite: Boolean = true
     ) {
         logger.d { "Proxying stream for track $trackId using $requestMethod" }
 
@@ -371,7 +366,7 @@ internal class StreamProxy(
                             return@execute
                         }
                     }
-                    respondWithUpstream(call, response, trackId, requestMethod)
+                    respondWithUpstream(call, response, trackId, requestMethod, allowCacheWrite)
                 }
             }.exceptionOrNull()
 
@@ -398,7 +393,8 @@ internal class StreamProxy(
         call: ApplicationCall,
         upstream: HttpResponse,
         trackId: String,
-        requestMethod: HttpMethod
+        requestMethod: HttpMethod,
+        allowCacheWrite: Boolean = true
     ) {
         if (upstream.status.value >= 400 && isCachingEnabled()) {
             val cachedEntry = cacheManager.findCachedEntry(trackId)
@@ -433,22 +429,12 @@ internal class StreamProxy(
             return
         }
 
+        // HEAD requests should not claim the streaming cache slot; they don't produce cache bytes.
+
         // Only a full 200 response can be cached; 206 partial responses must not be stored as the whole track
-        val doCache = requestMethod == HttpMethod.Get && isCachingEnabled() &&
+        val doCache = allowCacheWrite && requestMethod == HttpMethod.Get && isCachingEnabled() &&
                 upstream.status == HttpStatusCode.OK
-        val cacheTrack = if (doCache) getTrackMetadata(trackId) else null
-        val cacheMetadata = cacheTrack?.let {
-            CachedTrackMetadata(
-                title = it.title,
-                artists = it.artists.map { artist -> artist.name },
-                durationMs = it.durationMs.takeIf { duration -> duration > 0 },
-                album = it.album?.title)
-        }
-        val cacheFilename = if (cacheTrack != null) {
-            cacheManager.resolveCacheFilename(cacheTrack, downstreamHeaders[HttpHeaders.ContentType])
-        } else {
-            null
-        }
+        // Resolve cache metadata lazily inside writeBody to avoid blocking first byte to the player.
         val trackIdForCache = trackId
         val expectedLength = downstreamContentLength
         val cacheContentType = downstreamHeaders[HttpHeaders.ContentType] ?: "application/octet-stream"
@@ -473,6 +459,23 @@ internal class StreamProxy(
             }
 
             private suspend fun writeBody(channel: io.ktor.utils.io.ByteWriteChannel) {
+                if (!doCache) {
+                    upstream.bodyAsChannel().copyTo(channel)
+                    return
+                }
+
+                val cacheTrack = getTrackMetadata(trackId)
+                val cacheMetadata = cacheTrack?.let {
+                    CachedTrackMetadata(
+                        title = it.title,
+                        artists = it.artists.map { artist -> artist.name },
+                        durationMs = it.durationMs.takeIf { duration -> duration > 0 },
+                        album = it.album?.title)
+                }
+                val cacheFilename = cacheTrack?.let {
+                    cacheManager.resolveCacheFilename(it, downstreamHeaders[HttpHeaders.ContentType])
+                }
+
                 if (cacheFilename == null) {
                     upstream.bodyAsChannel().copyTo(channel)
                     return

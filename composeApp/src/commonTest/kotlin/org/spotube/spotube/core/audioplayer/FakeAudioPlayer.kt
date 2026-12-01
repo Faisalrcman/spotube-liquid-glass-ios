@@ -16,45 +16,42 @@ class FakeAudioPlayer : AudioPlayerInterface {
     private val _positionFlow = MutableStateFlow(Duration.ZERO)
     override val positionFlow: StateFlow<Duration> = _positionFlow.asStateFlow()
 
-    override val bufferingPositionFlow: StateFlow<Duration>
-        get() = TODO("Not yet implemented")
+    private val _bufferingPositionFlow = MutableStateFlow(Duration.ZERO)
+    override val bufferingPositionFlow: StateFlow<Duration> = _bufferingPositionFlow.asStateFlow()
 
     private val _currentMediaItemFlow = MutableStateFlow<MediaItem?>(null)
     override val currentMediaItemFlow: StateFlow<MediaItem?> = _currentMediaItemFlow.asStateFlow()
 
     private val _loopStateFlow = MutableStateFlow(LoopState.NONE)
     override val loopStateFlow: StateFlow<LoopState> = _loopStateFlow.asStateFlow()
-    override val shuffleModeFlow: StateFlow<Boolean>
-        get() = TODO("Not yet implemented")
-    override val playbackSpeedFlow: StateFlow<Float>
-        get() = TODO("Not yet implemented")
-    override val volumeFlow: StateFlow<Float>
-        get() = TODO("Not yet implemented")
-    override val completionFlow: Flow<Unit>
-        get() = TODO("Not yet implemented")
-    override val errorFlow: Flow<Throwable>
-        get() = TODO("Not yet implemented")
+    private val _shuffleModeFlow = MutableStateFlow(false)
+    override val shuffleModeFlow: StateFlow<Boolean> = _shuffleModeFlow.asStateFlow()
+    private val _playbackSpeedFlow = MutableStateFlow(1f)
+    override val playbackSpeedFlow: StateFlow<Float> = _playbackSpeedFlow.asStateFlow()
+    private val _volumeFlow = MutableStateFlow(1f)
+    override val volumeFlow: StateFlow<Float> = _volumeFlow.asStateFlow()
+    private val _completionFlow = MutableStateFlow(Unit)
+    override val completionFlow: Flow<Unit> = _completionFlow
+    private val _errorFlow = MutableStateFlow<Throwable?>(null)
+    override val errorFlow: Flow<Throwable> = kotlinx.coroutines.flow.filterNotNull(_errorFlow)
 
     override suspend fun setVolume(volume: Float) {
-        TODO("Not yet implemented")
+        _volumeFlow.value = volume
     }
 
     override suspend fun setPlaybackSpeed(speed: Float) {
-        TODO("Not yet implemented")
+        _playbackSpeedFlow.value = speed
     }
 
-    override fun isDisposed(): Boolean {
-        TODO("Not yet implemented")
-    }
+    override fun isDisposed(): Boolean = false
 
-    override fun dispose() {
-        TODO("Not yet implemented")
-    }
+    override fun dispose() {}
 
     var loadCallCount = 0
     var lastLoadPlaylist: List<MediaItem>? = null
     var lastLoadAutoPlay: Boolean = true
     var lastLoadStartPosition: Int = 0
+    var lastLoadPreserveShuffle: Boolean = false
 
     var playCallCount = 0
 
@@ -74,11 +71,17 @@ class FakeAudioPlayer : AudioPlayerInterface {
     var jumpToCallCount = 0
     var lastJumpToIndex: Int = 0
 
-    override suspend fun load(playlist: List<MediaItem>, autoPlay: Boolean, startPosition: Int) {
+    override suspend fun load(
+        playlist: List<MediaItem>,
+        autoPlay: Boolean,
+        startPosition: Int,
+        preserveShuffle: Boolean
+    ) {
         loadCallCount++
         lastLoadPlaylist = playlist
         lastLoadAutoPlay = autoPlay
         lastLoadStartPosition = startPosition
+        lastLoadPreserveShuffle = preserveShuffle
         _playlistFlow.value = playlist.toList()
         _currentMediaItemFlow.value = playlist.getOrNull(startPosition)
     }
@@ -100,11 +103,11 @@ class FakeAudioPlayer : AudioPlayerInterface {
     }
 
     override suspend fun loop(state: LoopState) {
-        TODO("Not yet implemented")
+        _loopStateFlow.value = state
     }
 
     override suspend fun shuffle(enabled: Boolean) {
-        TODO("Not yet implemented")
+        _shuffleModeFlow.value = enabled
     }
 
     override suspend fun addMediaItem(mediaItem: MediaItem) {
@@ -168,6 +171,18 @@ class FakeAudioPlayer : AudioPlayerInterface {
 
     fun setLoopState(state: LoopState) {
         _loopStateFlow.value = state
+    }
+
+    fun setShuffleMode(enabled: Boolean) {
+        _shuffleModeFlow.value = enabled
+    }
+
+    fun setPlaybackSpeedValue(speed: Float) {
+        _playbackSpeedFlow.value = speed
+    }
+
+    fun setVolumeValue(volume: Float) {
+        _volumeFlow.value = volume
     }
 
     fun setPlayerState(state: PlayerState) {

@@ -31,7 +31,12 @@ interface AudioPlayerInterface {
     suspend fun shuffle(enabled: Boolean)
 
     // Playlist management
-    suspend fun load(playlist: List<MediaItem>, autoPlay: Boolean, startPosition: Int)
+    suspend fun load(
+        playlist: List<MediaItem>,
+        autoPlay: Boolean,
+        startPosition: Int,
+        /** When true, the existing shuffle mode/bag is preserved (used for queue restore). */
+        preserveShuffle: Boolean = false)
     suspend fun addMediaItem(mediaItem: MediaItem)
     suspend fun insertMediaItemAtNextIndex(mediaItem: MediaItem)
     suspend fun removeMediaItem(mediaItem: MediaItem)
@@ -74,7 +79,8 @@ expect class AudioPlayer(context: Any) : AudioPlayerInterface {
     override suspend fun load(
         playlist: List<MediaItem>,
         autoPlay: Boolean,
-        startPosition: Int
+        startPosition: Int,
+        preserveShuffle: Boolean = false
     )
 
     override suspend fun addMediaItem(mediaItem: MediaItem)

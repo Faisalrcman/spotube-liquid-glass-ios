@@ -426,6 +426,12 @@
     <string name="settings_error_crossfade_range">Use a value from 0 to 30 seconds.</string>
     <string name="settings_crossfade_bpm_sync_title">DJ beat sync</string>
     <string name="settings_crossfade_bpm_sync_subtitle">Estimate each song's BPM and gently match the outgoing track's tempo to the next one during the blend.</string>
+    <string name="settings_crossfade_dj_mode_title">DJ transition mode (iOS)</string>
+    <string name="settings_crossfade_dj_mode_subtitle_current">Choose how DJ transitions behave. Current: %1$s</string>
+    <string name="settings_crossfade_dj_mode_off">Off</string>
+    <string name="settings_crossfade_dj_mode_bpm_match">BPM Match</string>
+    <string name="settings_crossfade_dj_mode_aggressive">Aggressive</string>
+    <string name="settings_crossfade_dj_mode_both_on">Keduanya on</string>
     <string name="settings_playback_port_title">Playback proxy server port</string>
     <string name="settings_allow_remote_control_title">Allow remote control</string>
     <string name="settings_allow_remote_control_subtitle">Let other devices on the same network control playback when they connect.</string>
@@ -1010,6 +1016,9 @@
     <!-- Error display -->
     <string name="error_title">We're Truly Sorry</string>
     <string name="error_description">Something isn't working right now. Your experience matters to us, and we're doing our best to fix this. Please try again or check the error details below.</string>
+    <string name="error_offline_title">No internet connection</string>
+    <string name="error_offline_description">Spotube can't reach the internet right now. Check your connection and try again, or open your downloaded Offline music.</string>
+    <string name="error_offline_open_offline">Open Offline</string>
     <string name="error_details">Error Details</string>
     <string name="error_copy_to_clipboard">Copy to clipboard</string>
     <string name="error_view_full_log">View full log</string>

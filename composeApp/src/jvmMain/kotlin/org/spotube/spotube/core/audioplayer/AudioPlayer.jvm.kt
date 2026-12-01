@@ -344,7 +344,8 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
     actual override suspend fun load(
         playlist: List<MediaItem>,
         autoPlay: Boolean,
-        startPosition: Int
+        startPosition: Int,
+        preserveShuffle: Boolean
     ) {
         lock.withLock {
             if (disposed) return
@@ -353,9 +354,11 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
             originalPlaylist.addAll(playlist)
             currentPlaylist.clear()
             currentPlaylist.addAll(playlist)
-            shuffleEnabled = false
+            if (!preserveShuffle) {
+                shuffleEnabled = false
+            }
 
-            _shuffleMode.tryEmit(false)
+            _shuffleMode.tryEmit(shuffleEnabled)
             rebuildVlcMediaListLocked()
             _playlist.tryEmit(currentPlaylist.toList())
 

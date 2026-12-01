@@ -34,6 +34,7 @@ data class MediaItem(
     val protocol: StreamProtocol = StreamProtocol.PROGRESSIVE,
     val coverBytes: ByteArray? = null)
 
+@Serializable
 enum class LoopState {
     NONE, ONE, ALL;
 
@@ -150,4 +151,9 @@ data class PersistedQueueState(
     val currentCollectionEntry: QueueCollectionEntry? = null,
     val collectionHistory: List<QueueCollectionEntry> = emptyList(),
     /** Remembered so a cold launch resumes music that was playing when the app was closed. */
-    val wasPlaying: Boolean = false)
+    val wasPlaying: Boolean = false,
+    /** Playback settings preserved across app restarts. */
+    val shuffleEnabled: Boolean = false,
+    val loopState: LoopState = LoopState.NONE,
+    val playbackSpeed: Float = 1f,
+    val volume: Float = 1f)

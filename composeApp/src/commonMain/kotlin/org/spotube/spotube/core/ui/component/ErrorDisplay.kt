@@ -85,9 +85,14 @@ fun ErrorDisplay(
     errorMessage: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String? = null,
+    description: String? = null,
+    retrying: Boolean = false,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
     authViewModel: MetadataAuthViewModel = koinViewModel()) {
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
-    if (authState.loginRequired) {
+    if (authState.loginRequired && title == null) {
         LoginRequiredDisplay(
             pluginName = authState.pluginName,
             onLogin = authViewModel::login,
@@ -112,12 +117,12 @@ fun ErrorDisplay(
             tint = look.iconTint)
 
         Text(
-            text = stringResource(Res.string.error_title),
+            text = title ?: stringResource(Res.string.error_title),
             style = look.titleStyle,
             textAlign = TextAlign.Center)
 
         Text(
-            text = stringResource(Res.string.error_description),
+            text = description ?: stringResource(Res.string.error_description),
             style = look.descriptionStyle,
             textAlign = TextAlign.Center)
 
@@ -178,9 +183,10 @@ fun ErrorDisplay(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(look.actionSpacing)) {
             MillenniumButton(
                 onClick = onRetry,
+                loading = retrying,
                 modifier = Modifier.height(look.retryHeight)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(
@@ -188,6 +194,14 @@ fun ErrorDisplay(
                         contentDescription = null,
                         modifier = Modifier.padding(end = 8.dp).size(look.retryIconSize))
                     Text(stringResource(Res.string.common_retry))
+                }
+            }
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                MillenniumButton(
+                    onClick = onSecondaryAction,
+                    style = MillenniumButtonStyle.Secondary,
+                    modifier = Modifier.height(look.retryHeight)) {
+                    Text(secondaryActionLabel)
                 }
             }
         }

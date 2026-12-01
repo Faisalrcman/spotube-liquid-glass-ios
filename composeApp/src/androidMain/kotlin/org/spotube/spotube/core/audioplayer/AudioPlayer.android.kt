@@ -293,15 +293,20 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
     actual override suspend fun load(
         playlist: List<MediaItem>,
         autoPlay: Boolean,
-        startPosition: Int
+        startPosition: Int,
+        preserveShuffle: Boolean
     ) {
         withContext(Dispatchers.Main) {
             currentPlaylist.clear()
             currentPlaylist.addAll(playlist)
             originalPlaylist.clear()
             originalPlaylist.addAll(playlist)
-            shuffleEnabled = false
-            _shuffleMode.tryEmit(false)
+            if (!preserveShuffle) {
+                shuffleEnabled = false
+                _shuffleMode.tryEmit(false)
+            } else {
+                _shuffleMode.tryEmit(shuffleEnabled)
+            }
             urlIndexMap.clear()
             playlist.forEachIndexed { index, item ->
                 urlIndexMap[item.url] = index

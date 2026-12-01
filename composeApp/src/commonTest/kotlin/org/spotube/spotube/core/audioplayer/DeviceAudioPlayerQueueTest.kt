@@ -415,13 +415,18 @@ class DeviceAudioPlayerQueueTest {
 
     @Test
     fun `restorePersistedState loads from repository on init`() = runTest {
-        val entries = listOf(streamingEntry("t1"))
+        val entries = listOf(streamingEntry("t1"), streamingEntry("t2"))
         fakeRepo.setState(
             PersistedQueueState(
                 entries = entries,
-                currentIndex = 0,
+                currentIndex = 1,
                 currentCollectionEntry = QueueCollectionEntry.Playlist("pl-1"),
-                collectionHistory = listOf(QueueCollectionEntry.Playlist("pl-1"))
+                collectionHistory = listOf(QueueCollectionEntry.Playlist("pl-1")),
+                wasPlaying = true,
+                shuffleEnabled = true,
+                loopState = LoopState.ALL,
+                playbackSpeed = 1.25f,
+                volume = 0.7f
             )
         )
 
@@ -432,6 +437,13 @@ class DeviceAudioPlayerQueueTest {
         }
 
         assertEquals(1, fakePlayer.loadCallCount)
+        assertEquals(true, fakePlayer.lastLoadAutoPlay)
+        assertEquals(1, fakePlayer.lastLoadStartPosition)
+        assertEquals(true, fakePlayer.lastLoadPreserveShuffle)
+        assertEquals(true, fakePlayer.shuffleModeFlow.value)
+        assertEquals(LoopState.ALL, fakePlayer.loopStateFlow.value)
+        assertEquals(1.25f, fakePlayer.playbackSpeedFlow.value)
+        assertEquals(0.7f, fakePlayer.volumeFlow.value)
         assertEquals(QueueCollectionEntry.Playlist("pl-1"), queue.getCurrentCollectionEntry())
         assertEquals(1, queue.getCollectionHistory().size)
     }

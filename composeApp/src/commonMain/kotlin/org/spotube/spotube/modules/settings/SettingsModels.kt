@@ -37,6 +37,31 @@ enum class DownloadFolderLocation {
 }
 
 @Serializable
+enum class DjCrossfadeMode {
+    OFF,
+    BPM_MATCH,
+    AGGRESSIVE,
+    BOTH_ON;
+
+    companion object {
+        fun fromLegacy(durationMs: Int, adaptive: Boolean, bpmSync: Boolean): DjCrossfadeMode = when {
+            durationMs <= 0 -> OFF
+            adaptive && bpmSync -> BOTH_ON
+            adaptive && !bpmSync -> AGGRESSIVE
+            !adaptive && bpmSync -> BPM_MATCH
+            else -> OFF
+        }
+    }
+
+    fun toLegacy(durationMs: Int): Triple<Int, Boolean, Boolean> = when (this) {
+        OFF -> Triple(0, false, false)
+        BPM_MATCH -> Triple(if (durationMs > 0) durationMs else 5_000, false, true)
+        AGGRESSIVE -> Triple(if (durationMs > 0) durationMs else 5_000, true, false)
+        BOTH_ON -> Triple(if (durationMs > 0) durationMs else 5_000, true, true)
+    }
+}
+
+@Serializable
 data class UserSettings(
     // Language and Region
     // Stored under a new name: the old "language" field was persisted as EN for everyone while
@@ -75,6 +100,8 @@ data class UserSettings(
     val crossfadeAdaptive: Boolean = true,
     /** Approximate beat/BPM matching during a crossfade, by pitch-bending the outgoing track. */
     val crossfadeBpmSync: Boolean = true,
+    /** DJ transition behavior. Kept alongside legacy booleans for backward compatibility. */
+    val crossfadeDjMode: DjCrossfadeMode = DjCrossfadeMode.BOTH_ON,
     val playbackProxyServerPort: Int = 14769,
 
     // Remote Control (LAN)

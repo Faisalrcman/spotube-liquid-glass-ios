@@ -115,6 +115,20 @@ class DeviceAudioPlayerQueue(
 
         scope.launch {
             combine(
+                audioPlayer.shuffleModeFlow,
+                audioPlayer.loopStateFlow,
+                audioPlayer.playbackSpeedFlow,
+                audioPlayer.volumeFlow
+            ) { shuffle, loop, speed, volume ->
+                arrayOf(shuffle, loop, speed, volume)
+            }.collect {
+                logger.d { "Playback settings changed, persisting queue state" }
+                persistQueueStateIfReady()
+            }
+        }
+
+        scope.launch {
+            combine(
                 audioPlayer.currentMediaItemFlow,
                 audioPlayer.playlistFlow,
                 audioPlayer.loopStateFlow) { currentMedia, playlist, loopState ->
@@ -421,7 +435,18 @@ class DeviceAudioPlayerQueue(
         entryByMediaUrl.value = entriesByUrl(restored)
         val normalizedStartPosition = state.currentIndex.coerceIn(0, mediaItems.lastIndex)
         logger.d { "Loading restored playlist with normalized start position: ${state.currentIndex} -> $normalizedStartPosition" }
-        audioPlayer.load(mediaItems, autoPlay = state.wasPlaying, startPosition = normalizedStartPosition)
+        audioPlayer.setVolume(state.volume.coerceIn(0f, 1f))
+        audioPlayer.setPlaybackSpeed(state.playbackSpeed.coerceIn(0.25f, 4f))
+        audioPlayer.loop(state.loopState)
+        // preserveShuffle keeps the persisted queue order; shuffling before load would reshuffle it.
+        audioPlayer.load(
+            mediaItems,
+            autoPlay = state.wasPlaying,
+            startPosition = normalizedStartPosition,
+            preserveShuffle = state.shuffleEnabled)
+        if (audioPlayer.shuffleModeFlow.value != state.shuffleEnabled) {
+            audioPlayer.shuffle(state.shuffleEnabled)
+        }
         logger.i { "Persisted state restored successfully" }
     }
 
@@ -500,7 +525,11 @@ class DeviceAudioPlayerQueue(
                 collectionHistory = collectionHistoryState.value,
                 wasPlaying = audioPlayer.playerStateFlow.value.let { state ->
                     state == PlayerState.PLAYING || state == PlayerState.BUFFERING
-                })
+                },
+                shuffleEnabled = audioPlayer.shuffleModeFlow.value,
+                loopState = audioPlayer.loopStateFlow.value,
+                playbackSpeed = audioPlayer.playbackSpeedFlow.value,
+                volume = audioPlayer.volumeFlow.value)
         )
     }
 

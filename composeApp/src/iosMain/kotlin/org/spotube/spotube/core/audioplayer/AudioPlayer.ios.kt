@@ -39,6 +39,7 @@ import kotlin.math.sin
 import okio.Path.Companion.toPath
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import org.spotube.spotube.modules.settings.DjCrossfadeMode
 import org.spotube.spotube.modules.settings.SettingsRepository
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -156,13 +157,19 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         override fun onTime(positionMs: Long) {
             if (disposed || positionMs < 0) return
             val durationMs = _duration.value.inWholeMilliseconds
-            val configured = settings.userSettings.value.crossfadeDurationMs.coerceIn(0, 30_000)
-            val adaptive = settings.userSettings.value.crossfadeAdaptive &&
-                settings.userSettings.value.crossfadeBpmSync
-            // Probe with the widest possible adaptive window here; the locked start routine
-            // computes the exact beat-based window. This keeps the coroutine spawn inside the
-            // final part of the song without reading BPM state outside `lock`.
-            val probeMs = if (adaptive && configured > 0) 30_000L else configured.toLong()
+            val settingsValue = settings.userSettings.value
+            val mode = DjCrossfadeMode.fromLegacy(
+                settingsValue.crossfadeDurationMs,
+                settingsValue.crossfadeAdaptive,
+                settingsValue.crossfadeBpmSync)
+            val configured = settingsValue.crossfadeDurationMs.coerceIn(0, 30_000)
+            val earlyProbeMs = when (mode) {
+                DjCrossfadeMode.OFF -> 0L
+                DjCrossfadeMode.BPM_MATCH -> 30_000L
+                DjCrossfadeMode.AGGRESSIVE -> 45_000L
+                DjCrossfadeMode.BOTH_ON -> 60_000L
+            }
+            val probeMs = if (mode == DjCrossfadeMode.OFF) 0L else maxOf(configured.toLong(), earlyProbeMs)
             if (probeMs >= 1_000L && durationMs > 0 && positionMs > 0 &&
                 durationMs - positionMs <= probeMs + 200L &&
                 _playerState.value == PlayerState.PLAYING &&
@@ -276,7 +283,19 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         val bookmark = folderBookmarkFor(item.url)
         engine.load(item.url, autoPlay, startMs, folderBookmark = bookmark?.first, relativePath = bookmark?.second)
         currentBpm = bpmCache[item.url]
-        requestBpmForLocked(engine, item.url)
+        val crossfadeSettings = settings.userSettings.value
+        val djMode = DjCrossfadeMode.fromLegacy(
+            crossfadeSettings.crossfadeDurationMs,
+            crossfadeSettings.crossfadeAdaptive,
+            crossfadeSettings.crossfadeBpmSync)
+        if (djMode != DjCrossfadeMode.OFF) {
+            requestBpmForLocked(engine, item.url)
+            nextIndexLocked()?.let { idx ->
+                currentPlaylist.getOrNull(idx)?.url?.let { nextUrl ->
+                    requestBpmForLocked(engine, nextUrl)
+                }
+            }
+        }
     }
 
     private fun folderBookmarkFor(url: String): Pair<String, String>? {
@@ -300,24 +319,70 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         engine.estimateBpm(url, bookmark?.first, bookmark?.second)
     }
 
+    private fun djModeLocked(): DjCrossfadeMode {
+        val s = settings.userSettings.value
+        return DjCrossfadeMode.fromLegacy(s.crossfadeDurationMs, s.crossfadeAdaptive, s.crossfadeBpmSync)
+    }
+
+    private fun bpmRatioLocked(nextUrl: String?): Float? {
+        val current = currentBpm ?: return null
+        val next = nextUrl?.let { bpmCache[it] } ?: return null
+        if (current <= 0f || next <= 0f) return null
+        val ratio = next / current
+        return ratio.takeIf { it in 0.85f..1.15f }
+    }
+
+    private fun isBpmMatchLocked(nextUrl: String?, aggressive: Boolean): Boolean {
+        val ratio = bpmRatioLocked(nextUrl) ?: return false
+        val tight = ratio in 0.94f..1.06f
+        return if (aggressive) true else tight
+    }
+
     /**
-     * Chooses the overlap window. Adaptive mode treats the fixed setting as a fallback and uses
-     * 16 beats of the average tempo instead, so slow and fast songs both get a musical handoff.
-     * Caller holds [lock].
+     * Actual overlap duration for the volume ramp. Early DJ modes may start earlier, but the ramp
+     * itself stays musical and bounded. Caller holds [lock].
      */
-    private fun crossfadeWindowMsLocked(): Long {
+    private fun crossfadeOverlapMsLocked(nextUrl: String?): Long {
         val configured = settings.userSettings.value.crossfadeDurationMs
             .coerceIn(0, 30_000).toLong()
         if (configured <= 0L) return 0L
-        if (!settings.userSettings.value.crossfadeAdaptive ||
-            !settings.userSettings.value.crossfadeBpmSync
-        ) return configured
-        val nextUrl = nextIndexLocked()?.let { currentPlaylist.getOrNull(it)?.url }
+        val mode = djModeLocked()
+        val aggressive = mode == DjCrossfadeMode.AGGRESSIVE || mode == DjCrossfadeMode.BOTH_ON
+        val bpmMatch = isBpmMatchLocked(nextUrl, aggressive = aggressive)
+        if (mode == DjCrossfadeMode.OFF || !bpmMatch) return configured
+
         val tempos = listOfNotNull(currentBpm, nextUrl?.let { bpmCache[it] })
-        if (tempos.isEmpty()) return configured
-        val bpm = tempos.average().toFloat()
-        if (bpm <= 0f || bpm > 400f) return configured
-        return ((60_000f / bpm) * 16f).toLong().coerceIn(4_000L, 30_000L)
+        val avgBpm = tempos.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+        val beatWindow = avgBpm?.takeIf { it in 1f..400f }
+            ?.let { ((60_000f / it) * 16f).toLong().coerceIn(4_000L, 30_000L) }
+            ?: configured
+
+        return when (mode) {
+            DjCrossfadeMode.BPM_MATCH -> maxOf(configured, beatWindow).coerceIn(4_000L, 30_000L)
+            DjCrossfadeMode.AGGRESSIVE -> maxOf(configured, beatWindow).coerceIn(6_000L, 30_000L)
+            DjCrossfadeMode.BOTH_ON -> maxOf(configured, beatWindow).coerceIn(6_000L, 30_000L)
+            DjCrossfadeMode.OFF -> configured
+        }
+    }
+
+    /**
+     * How early we may start a transition. Early start requires BPM guard pass.
+     * Caller holds [lock].
+     */
+    private fun crossfadeStartWindowMsLocked(nextUrl: String?): Long {
+        val configured = settings.userSettings.value.crossfadeDurationMs
+            .coerceIn(0, 30_000).toLong()
+        if (configured <= 0L) return 0L
+        val mode = djModeLocked()
+        val aggressive = mode == DjCrossfadeMode.AGGRESSIVE || mode == DjCrossfadeMode.BOTH_ON
+        val bpmMatch = isBpmMatchLocked(nextUrl, aggressive = aggressive)
+        if (mode == DjCrossfadeMode.OFF || !bpmMatch) return configured
+        return when (mode) {
+            DjCrossfadeMode.BPM_MATCH -> maxOf(configured, 20_000L).coerceIn(4_000L, 30_000L)
+            DjCrossfadeMode.AGGRESSIVE -> maxOf(configured, 35_000L).coerceIn(4_000L, 45_000L)
+            DjCrossfadeMode.BOTH_ON -> maxOf(configured, 45_000L).coerceIn(4_000L, 60_000L)
+            DjCrossfadeMode.OFF -> configured
+        }
     }
 
     /**
@@ -327,9 +392,9 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
      */
     private fun applyBpmSyncLocked() {
         val incoming = nextEngine
-        if (incoming == null || crossfadeJob?.isActive != true ||
-            !settings.userSettings.value.crossfadeBpmSync
-        ) {
+        val mode = djModeLocked()
+        val bpmSyncEnabled = mode != DjCrossfadeMode.OFF
+        if (incoming == null || crossfadeJob?.isActive != true || !bpmSyncEnabled) {
             engine.setRate(_playbackSpeed.value)
             incoming?.setRate(_playbackSpeed.value)
             return
@@ -342,6 +407,13 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
             return
         }
         val ratio = (next / current).coerceIn(0.85f, 1.15f)
+        val aggressive = mode == DjCrossfadeMode.AGGRESSIVE || mode == DjCrossfadeMode.BOTH_ON
+        val allowed = ratio in 0.94f..1.06f || aggressive
+        if (!allowed) {
+            engine.setRate(_playbackSpeed.value)
+            incoming.setRate(_playbackSpeed.value)
+            return
+        }
         engine.setRate(_playbackSpeed.value * ratio)
         incoming.setRate(_playbackSpeed.value)
     }
@@ -406,19 +478,19 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
      * track into a second engine at volume 0 and ramp both engines. Caller holds [lock].
      */
     private fun startCrossfadeIfNeededLocked(positionMs: Long, durationMs: Long) {
-        val fadeMs = crossfadeWindowMsLocked()
-        if (disposed || fadeMs < 1_000L || crossfadeJob?.isActive == true || nextEngine != null) return
+        val targetIndex = nextIndexLocked()
+        val nextUrl = targetIndex?.let { currentPlaylist.getOrNull(it)?.url }
+        val startWindowMs = crossfadeStartWindowMsLocked(nextUrl)
+        val overlapMs = crossfadeOverlapMsLocked(nextUrl)
+        if (disposed || overlapMs < 1_000L || crossfadeJob?.isActive == true || nextEngine != null) return
         if (crossfadeStartedForIndex == currentIndex) return
 
         val remaining = durationMs - positionMs
-        // Start a little early so a gap between VLC position ticks (or a slightly under-reported
-        // duration) cannot end the fade in a jump when the outgoing track fires ENDED.
-        if (durationMs <= 0 || remaining <= 0 || remaining > fadeMs + 200L) return
-        // A track shorter than the configured window must still finish on the new song's full
-        // volume instead of jumping there when VLC reports ENDED mid-ramp.
-        val fadeWindowMs = minOf(fadeMs, remaining)
+        if (durationMs <= 0 || remaining <= 0 || remaining > startWindowMs + 200L) return
+        // Never start so early that the handoff would consume most of the current song.
+        if (remaining > overlapMs + 30_000L) return
+        val fadeWindowMs = minOf(overlapMs, remaining)
 
-        val targetIndex = nextIndexLocked()
         if (targetIndex == null) {
             crossfadeStartedForIndex = currentIndex
             return
@@ -447,10 +519,6 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
         applyBpmSyncLocked()
 
         crossfadeJob = scope.launch {
-            // Finer ticks keep VLC's integer volume steps small enough to sound continuous.
-            // The beat-sync rate is applied once when the fade starts (and once if BPM analysis
-            // finishes mid-fade): reassigning VLC's rate on every tick resets its audio filter
-            // chain, which is what makes the handoff stutter.
             val tickMs = 20L
             var elapsed = 0L
             while (isActive && elapsed < fadeWindowMs) {
@@ -646,7 +714,8 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
     actual override suspend fun load(
         playlist: List<MediaItem>,
         autoPlay: Boolean,
-        startPosition: Int
+        startPosition: Int,
+        preserveShuffle: Boolean
     ) {
         lock.withLock {
             if (disposed) return
@@ -657,10 +726,26 @@ actual class AudioPlayer actual constructor(context: Any) : AudioPlayerInterface
             originalPlaylist.addAll(playlist)
             currentPlaylist.clear()
             currentPlaylist.addAll(playlist)
-            shuffleEnabled = false
-            shuffleBag.clear()
-            shuffleHistory.clear()
-            _shuffleMode.tryEmit(false)
+
+            if (!preserveShuffle) {
+                shuffleEnabled = false
+                shuffleBag.clear()
+                shuffleHistory.clear()
+                _shuffleMode.tryEmit(false)
+            } else if (shuffleEnabled) {
+                // Restore keeps the persisted (possibly shuffled) queue order; rebuild bag/history deterministically.
+                shuffleBag.clear()
+                shuffleHistory.clear()
+                val safeStart = startPosition.coerceIn(0, currentPlaylist.lastIndex.coerceAtLeast(0))
+                if (currentPlaylist.size > 1) {
+                    shuffleBag.addAll((0 until currentPlaylist.size).filter { it != safeStart })
+                }
+                _shuffleMode.tryEmit(true)
+            } else {
+                shuffleBag.clear()
+                shuffleHistory.clear()
+                _shuffleMode.tryEmit(false)
+            }
             _playlist.tryEmit(currentPlaylist.toList())
 
             engine.stop()

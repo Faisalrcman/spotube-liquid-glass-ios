@@ -93,6 +93,9 @@ import org.koin.compose.koinInject
 import spotube.composeapp.generated.resources.Res
 import spotube.composeapp.generated.resources.support_button_label
 import spotube.composeapp.generated.resources.devices_title
+import spotube.composeapp.generated.resources.error_offline_description
+import spotube.composeapp.generated.resources.error_offline_open_offline
+import spotube.composeapp.generated.resources.error_offline_title
 import spotube.composeapp.generated.resources.home_title_browse
 import spotube.composeapp.generated.resources.jam_screen_title
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -209,6 +212,7 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
                     listState = listState,
                     state = state,
                     onRetry = { viewModel.refresh() },
+                    onOpenOffline = { navigationCommands.navigateTo(Routes.OfflinePlaylist) },
                     onGenreSelected = { viewModel.selectGenre(it) })
             } else {
                 MillenniumPullToRefreshBox(
@@ -222,6 +226,7 @@ fun HomeScreen(viewModel: HomeScreenViewModel) {
                         listState = listState,
                         state = state,
                         onRetry = { viewModel.refresh() },
+                        onOpenOffline = { navigationCommands.navigateTo(Routes.OfflinePlaylist) },
                         onGenreSelected = { viewModel.selectGenre(it) })
                 }
             }
@@ -240,6 +245,7 @@ private fun HomeContent(
     listState: androidx.compose.foundation.lazy.LazyListState,
     state: HomeScreenState,
     onRetry: () -> Unit,
+    onOpenOffline: () -> Unit,
     onGenreSelected: (String) -> Unit
 ) {
     val shellBottomInset = LocalAppShellBottomInset.current
@@ -296,7 +302,12 @@ private fun HomeContent(
                 item {
                     ErrorDisplay(
                         errorMessage = state.message,
-                        onRetry = onRetry
+                        onRetry = onRetry,
+                        title = if (state.isOffline) stringResource(Res.string.error_offline_title) else null,
+                        description = if (state.isOffline) stringResource(Res.string.error_offline_description) else null,
+                        retrying = state.isRetrying,
+                        secondaryActionLabel = if (state.isOffline) stringResource(Res.string.error_offline_open_offline) else null,
+                        onSecondaryAction = if (state.isOffline) onOpenOffline else null
                     )
                 }
             }
