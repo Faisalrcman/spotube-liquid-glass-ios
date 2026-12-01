@@ -80,7 +80,7 @@ expect class AudioPlayer(context: Any) : AudioPlayerInterface {
         playlist: List<MediaItem>,
         autoPlay: Boolean,
         startPosition: Int,
-        preserveShuffle: Boolean = false
+        preserveShuffle: Boolean
     )
 
     override suspend fun addMediaItem(mediaItem: MediaItem)

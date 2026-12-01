@@ -448,7 +448,7 @@ internal class StreamProxy(
 
             override suspend fun writeTo(channel: io.ktor.utils.io.ByteWriteChannel) {
                 val writeStart = TimeSource.Monotonic.markNow()
-                logger.i { "[Req] start writing body for $trackId status=${upstream.status} cache=${cacheFilename != null} expected=$expectedLength" }
+                logger.i { "[Req] start writing body for $trackId status=${upstream.status} cache=$doCache expected=$expectedLength" }
                 try {
                     writeBody(channel)
                     logger.i { "[Req] finished writing body for $trackId in ${writeStart.elapsedNow()}" }
