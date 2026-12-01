@@ -133,7 +133,10 @@ jobs:
   prepare-deps:
     name: Prepare Dependencies
     needs: [validate-inputs, build-webview-natives]
-    runs-on: macos-latest
+    # The arm64 macOS pool is often capacity-constrained (jobs wait ~15 min and are
+    # cancelled before a runner is acquired). This job cross-compiles both darwin
+    # dylibs, so the Intel image works and gets runners more reliably.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout ComposeNativeWebview
         uses: actions/checkout@v7
@@ -648,7 +651,9 @@ jobs:
     needs: [validate-inputs, prepare-deps]
     if: ${{ inputs.platform == 'all' || inputs.platform == 'ios' }}
     timeout-minutes: 120
-    runs-on: macos-latest
+    # Same reason as prepare-deps: Intel macOS runners are less capacity-constrained,
+    # and Xcode builds the same unsigned iphoneos app there.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
 
